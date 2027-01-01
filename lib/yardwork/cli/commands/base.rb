@@ -88,14 +88,37 @@ module Yardwork
         def run_rails_migrate!(env)
           return unless config.rails_app?
 
-          migrate_env = toolchain.augmented_env(env)
-          cmd = %w[bundle exec rails db:migrate]
-          _out, err, status = Open3.capture3(migrate_env, *cmd, chdir: repo.root)
-          raise Error, "Development migrate failed: #{err.strip}" unless status.success?
+          with_preserved_schema do
+            migrate_env = toolchain.augmented_env(env)
+            cmd = %w[bundle exec rails db:migrate]
+            _out, err, status = Open3.capture3(migrate_env, *cmd, chdir: repo.root)
+            raise Error, "Development migrate failed: #{err.strip}" unless status.success?
 
-          test_env = migrate_env.merge("RAILS_ENV" => "test")
-          _out, err, status = Open3.capture3(test_env, *cmd, chdir: repo.root)
-          raise Error, "Test migrate failed: #{err.strip}" unless status.success?
+            test_env = migrate_env.merge("RAILS_ENV" => "test")
+            _out, err, status = Open3.capture3(test_env, *cmd, chdir: repo.root)
+            raise Error, "Test migrate failed: #{err.strip}" unless status.success?
+          end
+        end
+
+        def with_preserved_schema
+          saved = config.preserve_schema_on_migrate? ? snapshot_files(tracked_schema_files) : nil
+          yield
+        ensure
+          restore_files(saved) if saved
+        end
+
+        def tracked_schema_files
+          %w[db/schema.rb db/structure.sql]
+            .map { |rel| File.join(repo.root, rel) }
+            .select { |path| File.file?(path) }
+        end
+
+        def snapshot_files(paths)
+          paths.to_h { |path| [path, File.binread(path)] }
+        end
+
+        def restore_files(snapshot)
+          snapshot.each { |path, bytes| File.binwrite(path, bytes) }
         end
       end
     end

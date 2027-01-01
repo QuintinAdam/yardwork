@@ -55,22 +55,40 @@ module Yardwork
         end
 
         def render_text(data)
-          print_line("Worktree: #{data[:worktree]} (#{data[:branch] || "detached"})")
+          print_line("Worktree:   #{data[:worktree]} (#{data[:branch] || "detached"})")
           unless data[:initialized]
-            print_line("State: uninitialized (run `yardwork up`)")
+            print_line("State:      uninitialized (run `yardwork up`)")
             return
           end
 
-          print_line("Slot: #{data[:slot]} | CoW: #{data[:cow_strategy]}")
+          print_line("Slot:       #{data[:slot]} | CoW: #{data[:cow_strategy]}")
+          print_line("Rails Port: http://127.0.0.1:#{data[:ports]["PORT"]}") if data[:ports]["PORT"]
+          render_service_lines(data)
+          render_custom_ports(data[:ports])
+          print_line("Env File:   .worktree/env")
+        end
+
+        def render_service_lines(data)
           if data[:postgres]
             pg = data[:postgres]
-            print_line("Postgres: #{pg[:state]} (port #{pg[:port]}, pid #{pg[:pid] || "-"})")
+            print_line("Postgres:   #{pg[:state]} (port #{pg[:port]}, pid #{pg[:pid] || "-"})")
           end
-          if data[:redis]
-            redis = data[:redis]
-            print_line("Redis: #{redis[:state]} (port #{redis[:port]}, pid #{redis[:pid] || "-"})")
-          end
-          print_line("Rails port: #{data[:ports]["PORT"]}") if data[:ports]["PORT"]
+          print_line("Dev DB:     #{data[:dev_database_url]}") if data[:dev_database_url]
+          print_line("Test DB:    #{data[:test_database_url]}") if data[:test_database_url]
+          return unless data[:redis]
+
+          redis = data[:redis]
+          url_suffix = data[:redis_url] ? ", #{data[:redis_url]}" : ""
+          print_line("Redis:      #{redis[:state]} (port #{redis[:port]}, pid #{redis[:pid] || "-"}#{url_suffix})")
+        end
+
+        def render_custom_ports(ports)
+          standard = %w[PORT WORKTREE_PG_PORT WORKTREE_REDIS_PORT]
+          custom = ports.except(*standard)
+          return if custom.empty?
+
+          summary = custom.sort.map { |k, v| "#{k}=#{v}" }.join(", ")
+          print_line("Custom:     #{summary}")
         end
       end
     end

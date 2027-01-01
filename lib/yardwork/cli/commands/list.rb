@@ -48,6 +48,7 @@ module Yardwork
             branch: worktree.branch || (worktree.detached ? "detached" : nil),
             main: GitRepo.canonical(worktree.path) == repo.main_root,
             slot: env["WORKTREE_SLOT"]&.to_i,
+            rails_port: env["PORT"]&.to_i,
             initialized: !env.empty?,
             postgres: pg_status_for(worktree.path, pg_port),
             redis: redis_status_for(worktree.path, redis_port)
@@ -69,13 +70,54 @@ module Yardwork
         end
 
         def render_text(report)
-          report[:worktrees].each do |wt|
-            slot_label = wt[:slot].nil? ? "-" : wt[:slot].to_s
-            pg_label = wt[:postgres] ? "#{wt[:postgres][:state]}:#{wt[:postgres][:port]}" : "-"
-            redis_label = wt[:redis] ? "#{wt[:redis][:state]}:#{wt[:redis][:port]}" : "-"
-            print_line("slot=#{slot_label} branch=#{wt[:branch]} pg=#{pg_label} redis=#{redis_label} path=#{wt[:path]}")
+          rows = report[:worktrees].map { |wt| format_row(wt) }
+          headers = %w[SLOT BRANCH RAILS POSTGRES REDIS PATH]
+          widths = headers.each_with_index.map do |header, idx|
+            [header.length, *rows.map { |row| row[idx].length }].max
           end
-          print_line("Orphans: #{report[:orphans].length} | Golden: #{report[:golden][:built_at] || "missing"}")
+
+          print_table_row(headers, widths)
+          print_table_row(widths.map { |w| "-" * w }, widths)
+          rows.each { |row| print_table_row(row, widths) }
+          print_line("")
+          print_line(summary_line(report))
+        end
+
+        def format_row(worktree)
+          slot_label = worktree[:slot].nil? ? "-" : worktree[:slot].to_s
+          rails_label = rails_port_label(worktree)
+          pg_label = worktree[:postgres] ? "#{worktree[:postgres][:state]}:#{worktree[:postgres][:port]}" : "-"
+          redis_label = worktree[:redis] ? "#{worktree[:redis][:state]}:#{worktree[:redis][:port]}" : "-"
+          [slot_label, worktree[:branch] || "-", rails_label, pg_label, redis_label, shorten_home(worktree[:path])]
+        end
+
+        def rails_port_label(worktree)
+          return worktree[:rails_port].to_s if worktree[:rails_port]
+
+          worktree[:main] ? config.rails_port_base.to_s : "-"
+        end
+
+        def print_table_row(cols, widths)
+          padded = cols.each_with_index.map do |col, idx|
+            idx == cols.length - 1 ? col : col.ljust(widths[idx])
+          end
+          print_line(padded.join("  "))
+        end
+
+        def shorten_home(path)
+          home = Dir.home
+          return path if home.empty? || !path.start_with?("#{home}/")
+
+          "~#{path.delete_prefix(home)}"
+        end
+
+        def summary_line(report)
+          parts = ["Orphans: #{report[:orphans].length}"]
+          shm = report.dig(:system_limits, :shm)
+          parts << "SysV SHM: #{shm[:used]}/#{shm[:max]} used (#{shm[:free]} free)" if shm && shm[:available]
+          parts << "CoW: #{CopyOnWrite.strategy}"
+          parts << "Golden: #{report[:golden][:built_at] || "missing"}"
+          parts.join(" | ")
         end
       end
     end

@@ -20,10 +20,11 @@
 </p>
 
 <p align="center">
-  Give every Git worktree its own deterministic port slot, Copy-on-Write cloned PostgreSQL cluster
-  (APFS <code>clonefile(2)</code> / Linux <code>cp --reflink=auto</code>), optional isolated Redis
-  instance, Rails boot &amp; shared-database guards, and installable AI coding agent skills —
-  with <strong>zero mandatory runtime gem dependencies</strong>.
+  <strong>Docker-level PostgreSQL, Redis, and port isolation for parallel Git worktrees — without
+  Docker, without slow container rebuilds, and with zero production footprint.</strong><br>
+  Give every branch or AI coding agent its own deterministic port slot, instant Copy-on-Write cloned
+  PostgreSQL cluster (APFS <code>clonefile(2)</code> / Linux <code>cp --reflink=auto</code>),
+  optional Redis instance, fail-closed safety guards, and installable agent skills.
 </p>
 
 <p align="center">
@@ -103,6 +104,23 @@ Yardwork fixes all four with a single pure-stdlib Ruby tool:
 - **Zero-leak CWD-scoped cleanup:** Processes are matched strictly by CWD (never argv patterns or
   `pkill -f`), protecting self, ancestors, pipeline peers, and live AI coding agents.
 
+### Before vs. After Yardwork
+
+| Pain Point | Shared Local PostgreSQL (`:5432`) | With Yardwork |
+| --- | --- | --- |
+| Port collisions | Every branch fights over `:4000` / `:6379` | Deterministic slots: `4000+N`, `54400+N`, `6400+N` |
+| Parallel migrations & tests | Deadlocks behind one `:5432` checkpointer | Dedicated CoW-cloned cluster & checkpointer per worktree |
+| Spinning up a new branch DB | Full `pg_dump`/restore or slow Docker compose | ~1.5s golden cluster; ~seconds per parallel worktree clone |
+| Accidental `rails db:drop` | Wipes main checkout's shared dev DB | Blocked by `SharedDatabaseGuard` (`ALLOW_SHARED_DB_DROP=1` escape hatch) |
+| Worktree cleanup | Orphaned servers or `pkill -f` hitting peers | CWD-scoped `down --remove` (refuses dirty trees & active agents) |
+
+### Safe for Any Existing Rails 7 / 8 App
+
+- **Zero production footprint:** Add to `group :development, :test` — never loaded in production.
+- **Zero mandatory runtime gem dependencies:** Pure Ruby stdlib (`>= 3.2`) works even outside Rails.
+- **Main checkout stays untouched:** Slot `0` keeps your existing shared dev DB intact; only tests get an optional private cluster.
+- **Explicit escape hatches everywhere:** Override with `DATABASE_URL=...`, `WORKTREE_SHARED_DB=1`, or `ALLOW_SHARED_DB_DROP=1`.
+
 ---
 
 ## 2-Minute Quick Start
@@ -127,8 +145,22 @@ bin/worktree exec -- bundle exec rails test test/models/invoice_test.rb
 ```
 
 Point `config/database.yml` at `ENV["DEV_DATABASE_URL"]` and `ENV["TEST_DATABASE_URL"]` (keeping
-`DATABASE_URL` free as an explicit override). Full walkthrough:
+`DATABASE_URL` free as an explicit override). Then run `bin/worktree doctor` to verify both
+`config/boot.rb` and `config/database.yml` wiring. Full walkthrough:
 **[Getting Started (Rails)](docs/wiki/Getting-Started-Rails.md)**.
+
+### Drop-In Prompt for AI Coding Agents
+
+Want Claude Code, Antigravity, Codex, or Cursor to set this up in an existing Rails repo for you?
+Paste this prompt:
+
+```text
+Add Yardwork (https://github.com/QuintinAdam/yardwork) to this Rails app in
+development/test: run `bundle add yardwork --group development,test`,
+`bin/rails g yardwork:install --with-skill --agent all`, wire
+DEV_DATABASE_URL / TEST_DATABASE_URL in config/database.yml, then verify with
+`bin/worktree doctor` and `bin/worktree golden --from-schema`.
+```
 
 ### Standalone CLI (Non-Rails Repos)
 

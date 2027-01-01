@@ -60,4 +60,36 @@ class CLITest < Minitest::Test
       assert File.file?(File.join(dir, ".claude", "settings.json"))
     end
   end
+
+  def test_list_and_status_render_readable_tables
+    with_temp_git_repo do |dir|
+      run_cli("init", cwd: dir)
+      env_path = File.join(dir, ".worktree", "env")
+      FileUtils.mkdir_p(File.dirname(env_path))
+      Yardwork::EnvFile.new(env_path).write(
+        "WORKTREE_SLOT" => "1",
+        "PORT" => "4001",
+        "WORKTREE_PG_PORT" => "54401",
+        "DEV_DATABASE_URL" => "postgresql://127.0.0.1:54401/app_development",
+        "TEST_DATABASE_URL" => "postgresql://127.0.0.1:54401/app_test",
+        "WORKTREE_VITE_PORT" => "3101"
+      )
+
+      code, list_out, err = run_cli("list", cwd: dir)
+
+      assert_equal 0, code, err
+      assert_includes list_out, "SLOT"
+      assert_includes list_out, "BRANCH"
+      assert_includes list_out, "POSTGRES"
+      assert_includes list_out, "CoW:"
+
+      code, status_out, err = run_cli("status", cwd: dir)
+
+      assert_equal 0, code, err
+      assert_includes status_out, "Rails Port: http://127.0.0.1:4001"
+      assert_includes status_out, "Dev DB:"
+      assert_includes status_out, "WORKTREE_VITE_PORT=3101"
+      assert_includes status_out, "Env File:   .worktree/env"
+    end
+  end
 end

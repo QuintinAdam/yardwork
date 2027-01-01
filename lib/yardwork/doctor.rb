@@ -27,6 +27,7 @@ module Yardwork
         check_fds,
         check_golden
       ]
+      checks.push(check_rails_boot, check_database_yml) if @config.rails_app?
       ok = checks.select(&:required).none? { |c| c.status == "fail" }
       { ok: ok, checks: checks.map(&:to_h) }
     end
@@ -99,6 +100,35 @@ module Yardwork
         Check.new(name: "golden_cluster", status: "ok", detail: "#{golden.dir} (built #{built})", required: false)
       else
         Check.new(name: "golden_cluster", status: "warn", detail: "missing at #{golden.dir} — run `yardwork golden`",
+                  required: false)
+      end
+    end
+
+    def check_rails_boot
+      boot_path = File.join(@repo.root, "config", "boot.rb")
+      content = File.file?(boot_path) ? File.read(boot_path) : ""
+      if content.include?("yardwork/rails/boot")
+        Check.new(name: "rails_boot", status: "ok", detail: 'config/boot.rb loads require "yardwork/rails/boot"',
+                  required: false)
+      else
+        Check.new(name: "rails_boot", status: "warn",
+                  detail: 'config/boot.rb does not require "yardwork/rails/boot" — ' \
+                          "run `bin/rails g yardwork:install`",
+                  required: false)
+      end
+    end
+
+    def check_database_yml
+      db_yml = File.join(@repo.root, "config", "database.yml")
+      content = File.file?(db_yml) ? File.read(db_yml) : ""
+      missing = %w[DEV_DATABASE_URL TEST_DATABASE_URL].reject { |key| content.include?(key) }
+      if missing.empty?
+        Check.new(name: "database_yml", status: "ok",
+                  detail: "config/database.yml references DEV_DATABASE_URL and TEST_DATABASE_URL", required: false)
+      else
+        Check.new(name: "database_yml", status: "warn",
+                  detail: "config/database.yml missing #{missing.join(", ")} — add " \
+                          'url: <%= ENV["DEV_DATABASE_URL"] %> / ENV["TEST_DATABASE_URL"]',
                   required: false)
       end
     end

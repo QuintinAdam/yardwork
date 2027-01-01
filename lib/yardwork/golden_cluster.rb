@@ -129,13 +129,27 @@ module Yardwork
       pg_dump = @toolchain.pg_tool!("pg_dump")
       pg_restore = @toolchain.pg_tool!("pg_restore")
 
-      [@config.dev_database, @config.test_database].uniq.each do |db|
-        db_dump = File.join(scratch_dump, db)
-        FileUtils.mkdir_p(scratch_dump)
-        run_cmd!(pg_dump, "-h", "127.0.0.1", "-p", shared_port.to_s, "-Fd", "-j", "4", "-Z", "0", "-f", db_dump, db)
-        cluster.create_database!(db) unless cluster.database_exists?(db)
-        run_cmd!(pg_restore, "-h", "127.0.0.1", "-p", cluster.port.to_s, "-d", db, "-j", "4", "--no-owner", db_dump)
-      end
+      dev_db = @config.dev_database
+      db_dump = File.join(scratch_dump, dev_db)
+      FileUtils.mkdir_p(scratch_dump)
+      dump_shared_database!(pg_dump, shared_port, dev_db, db_dump)
+      cluster.create_database!(dev_db) unless cluster.database_exists?(dev_db)
+      run_cmd!(pg_restore, "-h", "127.0.0.1", "-p", cluster.port.to_s, "-d", dev_db, "-j", "4", "--no-owner", db_dump)
+
+      test_db = @config.test_database
+      return if test_db == dev_db
+
+      cluster.create_database!(test_db) unless cluster.database_exists?(test_db)
+      load_schema_if_present(cluster.port, test_db)
+    end
+
+    def dump_shared_database!(pg_dump, shared_port, db_name, dest)
+      run_cmd!(pg_dump, "-h", "127.0.0.1", "-p", shared_port.to_s, "-Fd", "-j", "4", "-Z", "0", "-f", dest, db_name)
+    rescue Error => e
+      raise PrerequisiteError,
+            "Could not dump '#{db_name}' from shared PostgreSQL on port #{shared_port}. " \
+            "Start your local PostgreSQL server, or run 'yardwork golden --from-schema' to build " \
+            "a fresh golden cluster from schema. (#{e.message})"
     end
 
     def load_schema_if_present(port, db_name)
@@ -146,7 +160,11 @@ module Yardwork
         psql = @toolchain.pg_tool!("psql")
         run_cmd!(psql, "-h", "127.0.0.1", "-p", port.to_s, "-v", "ON_ERROR_STOP=1", "-f", structure_sql, db_name)
       elsif File.file?(schema_rb) && @config.rails_app?
-        env = rails_db_env(port, redis_port: nil)
+        target_env = db_name == @config.test_database ? "test" : "development"
+        env = rails_db_env(port, redis_port: nil).merge(
+          "RAILS_ENV" => target_env,
+          "DATABASE_URL" => EnvFile.postgres_url(port, db_name)
+        )
         run_cmd!(env, "bundle", "exec", "rails", "db:schema:load", chdir: @repo.root)
       end
     end
