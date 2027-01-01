@@ -108,4 +108,19 @@ class InstallGeneratorTest < Minitest::Test
       assert_equal [1, 1], [gitignore_count, boot_count]
     end
   end
+
+  # rubocop:disable-next Minitest/MultipleAssertions
+  def test_defaults_bin_dir_to_auto_and_handles_single_quoted_bundler_and_binstub_path
+    with_dummy_copy("rails8_solid") do |dest|
+      File.write(File.join(dest, "config", "boot.rb"), "require 'bundler/setup'\n")
+      _out, _err = run_generator(dest, ["--binstub", "./bin/worktree"])
+      cfg = YAML.safe_load_file(File.join(dest, "config", "worktree.yml"))
+      binstub = File.read(File.join(dest, "bin", "worktree"))
+
+      assert_equal "auto", cfg.dig("postgres", "bin_dir")
+      assert_includes File.read(File.join(dest, "config", "boot.rb")), 'require "yardwork/rails/boot"'
+      assert_includes binstub, "../Gemfile"
+      refute_includes binstub, "../../Gemfile"
+    end
+  end
 end

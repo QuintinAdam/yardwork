@@ -36,4 +36,42 @@ class PostgresGuardTest < Minitest::Test
       refute_includes updated, "#port = 5432"
     end
   end
+
+  def test_pid_rejects_zero_and_corrupt_values
+    with_temp_git_repo do |dir|
+      cfg = Yardwork::Config.load(dir)
+      tc = Yardwork::Toolchain.new(repo_root: dir, config: cfg)
+      data_dir = File.join(dir, ".worktree", "pg")
+      FileUtils.mkdir_p(data_dir)
+      pg = Yardwork::Adapters::Postgres.new(data_dir: data_dir, port: 54_499, config: cfg, toolchain: tc)
+
+      File.write(File.join(data_dir, "postmaster.pid"), "0\n#{data_dir}\n1700000000\n54499\n")
+
+      assert_nil pg.pid
+      refute_predicate pg, :running?
+
+      File.write(File.join(data_dir, "postmaster.pid"), "not-a-pid\n")
+
+      assert_nil pg.pid
+    end
+  end
+
+  def test_write_throwaway_config_preserves_initdb_defaults
+    with_temp_git_repo do |dir|
+      cfg = Yardwork::Config.load(dir)
+      tc = Yardwork::Toolchain.new(repo_root: dir, config: cfg)
+      data_dir = File.join(dir, ".worktree", "pg")
+      FileUtils.mkdir_p(data_dir)
+      File.write(File.join(data_dir, "postgresql.conf"), "default_text_search_config = 'pg_catalog.english'\n")
+
+      pg = Yardwork::Adapters::Postgres.new(data_dir: data_dir, port: 54_421, config: cfg, toolchain: tc)
+      pg.send(:write_throwaway_config!, data_dir, 54_421, { "work_mem" => "16MB" })
+      conf = File.read(File.join(data_dir, "postgresql.conf"))
+
+      assert_includes conf, "default_text_search_config = 'pg_catalog.english'"
+      assert_includes conf, "port = 54421"
+      assert_includes conf, "work_mem = 16MB"
+      assert_includes conf, "unix_socket_directories = ''"
+    end
+  end
 end

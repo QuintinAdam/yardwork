@@ -92,4 +92,58 @@ class CLITest < Minitest::Test
       assert_includes status_out, "Env File:   .worktree/env"
     end
   end
+
+  def test_init_force_recovers_from_broken_yaml
+    with_temp_git_repo do |dir|
+      FileUtils.mkdir_p(File.join(dir, "config"))
+      File.write(File.join(dir, "config", "worktree.yml"), "ports:\n  rails: not_an_int\n")
+
+      code, _out, err = run_cli("init", "--force", cwd: dir)
+
+      assert_equal 0, code, err
+      cfg = Yardwork::Config.load(dir)
+
+      assert_equal 4000, cfg.rails_port_base
+    end
+  end
+
+  def test_new_without_golden_does_not_create_orphan_worktree
+    with_temp_git_repo do |dir|
+      with_env("YARDWORK_GOLDEN_HOME" => File.join(dir, "missing-golden")) do
+        code, _out, err = run_cli("new", "feat/missing-golden", cwd: dir)
+
+        assert_equal 2, code
+        assert_includes err, "golden"
+        assert_equal 1, Yardwork::GitRepo.new(dir).worktree_list.length
+      end
+    end
+  end
+
+  def test_exec_respects_env_switches_and_command_help_exits_zero
+    with_temp_git_repo do |dir|
+      FileUtils.mkdir_p(File.join(dir, "config"))
+      File.write(
+        File.join(dir, "config", "worktree.yml"),
+        "env:\n  switches:\n    REAL_LLM:\n      - OPENAI_API_KEY\n"
+      )
+      env_path = File.join(dir, ".worktree", "env")
+      FileUtils.mkdir_p(File.dirname(env_path))
+      Yardwork::EnvFile.new(env_path).write("WORKTREE_SLOT" => "1", "OPENAI_API_KEY" => "sandbox-key")
+
+      marker = File.join(dir, "captured_key.txt")
+      with_env("REAL_LLM" => "1", "OPENAI_API_KEY" => "real-key") do
+        code, _out, err = run_cli(
+          "exec", "--", "ruby", "-e", 'File.write(ARGV[0], ENV["OPENAI_API_KEY"])', marker, cwd: dir
+        )
+
+        assert_equal 0, code, err
+        assert_equal "real-key", File.read(marker)
+      end
+
+      code, out, _err = run_cli("doctor", "--help", cwd: dir)
+
+      assert_equal 0, code
+      assert_includes out, "Usage: yardwork doctor"
+    end
+  end
 end

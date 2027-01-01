@@ -37,4 +37,16 @@ class CopyOnWriteTest < Minitest::Test
       assert_equal "alpha", File.read(File.join(dest, "a.txt"))
     end
   end
+
+  def test_rejects_destination_inside_source
+    Dir.mktmpdir("yardwork-cow-nested-") do |raw|
+      base = File.realpath(raw)
+      src = File.join(base, "src")
+      FileUtils.mkdir_p(src)
+
+      assert_raises(ArgumentError) do
+        Yardwork::CopyOnWrite.clone(src, File.join(src, "child"))
+      end
+    end
+  end
 end

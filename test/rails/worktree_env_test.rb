@@ -226,4 +226,51 @@ class WorktreeEnvTest < Minitest::Test
       assert_equal({ "RAILS_ENV" => "test", "WORKTREE_SLOT" => "0" }, failed_env)
     end
   end
+
+  # rubocop:disable-next Minitest/MultipleAssertions
+  def test_explicit_database_url_skips_dev_and_test_database_urls
+    with_temp_root do |root|
+      make_linked_worktree(root)
+      write_file(root, ".worktree/env", <<~ENV_FILE)
+        export WORKTREE_SLOT="1"
+        export DEV_DATABASE_URL="postgres://127.0.0.1:54401/live_dev"
+        export TEST_DATABASE_URL="postgres://127.0.0.1:54401/live_test"
+      ENV_FILE
+
+      env = { "DATABASE_URL" => "postgres://127.0.0.1:54401/scratch_dump" }
+      Yardwork::Rails::WorktreeEnv.boot!(root: root, env: env, argv: [])
+
+      assert_equal "postgres://127.0.0.1:54401/scratch_dump", env["DATABASE_URL"]
+      assert_nil env["DEV_DATABASE_URL"]
+      assert_nil env["TEST_DATABASE_URL"]
+      assert_equal "1", env["WORKTREE_SLOT"]
+    end
+  end
+
+  def test_escaped_dollar_var_is_not_expanded_and_separate_git_dir_is_not_linked
+    with_temp_root do |root|
+      write_file(root, ".git", "gitdir: /some/separate/gitdir\n")
+
+      refute Yardwork::Rails::WorktreeEnv.linked_worktree?(root)
+
+      write_file(root, ".worktree/env", <<~ENV_FILE)
+        export WORKTREE_SLOT="2"
+        export LITERAL_REF="\\$WORKTREE_SLOT"
+      ENV_FILE
+
+      env = {}
+      Yardwork::Rails::WorktreeEnv.boot!(root: root, env: env, argv: [])
+
+      assert_equal "$WORKTREE_SLOT", env["LITERAL_REF"]
+    end
+  end
+
+  def test_test_run_detects_rspec_program_name
+    orig = $PROGRAM_NAME
+    $PROGRAM_NAME = "/opt/bundle/bin/rspec"
+
+    assert Yardwork::Rails::WorktreeEnv.test_run?(env: {}, argv: [])
+  ensure
+    $PROGRAM_NAME = orig
+  end
 end

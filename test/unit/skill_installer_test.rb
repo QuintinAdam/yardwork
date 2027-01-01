@@ -138,6 +138,16 @@ class SkillInstallerTest < Minitest::Test
     assert_equal Yardwork::Errors::EXIT_USAGE, error.exit_code
   end
 
+  def test_raises_config_error_for_non_array_hook_entry
+    settings_path = File.join(@tmpdir, ".claude", "settings.json")
+    FileUtils.mkdir_p(File.dirname(settings_path))
+    File.write(settings_path, JSON.generate("hooks" => { "PreToolUse" => "bad" }))
+
+    assert_raises(Yardwork::ConfigError) do
+      Yardwork::SkillInstaller.install(@tmpdir, agent: "claude", with_hooks: true)
+    end
+  end
+
   private
 
   def write_existing_claude_settings

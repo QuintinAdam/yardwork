@@ -51,4 +51,18 @@ class GoldenClusterTest < Minitest::Test
       assert_includes err.message, "5432"
     end
   end
+
+  def test_check_divergence_raises_usage_error_for_missing_base_ref
+    with_temp_git_repo do |dir|
+      repo = Yardwork::GitRepo.new(dir)
+      config = Yardwork::Config.load(dir)
+      golden = Yardwork::GoldenCluster.new(repo: repo, config: config)
+
+      err = assert_raises(Yardwork::UsageError) do
+        golden.send(:check_divergence!, "does-not-exist-ref")
+      end
+
+      assert_includes err.message, "does-not-exist-ref"
+    end
+  end
 end

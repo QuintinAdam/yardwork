@@ -50,4 +50,20 @@ class DoctorTest < Minitest::Test
       assert_equal "ok", db_check[:status]
     end
   end
+
+  def test_rails_wiring_checks_ignore_commented_lines
+    with_temp_git_repo do |dir|
+      FileUtils.mkdir_p(File.join(dir, "config"))
+      File.write(File.join(dir, "config", "application.rb"), "module DemoApp\nend\n")
+      File.write(File.join(dir, "config", "boot.rb"), "# require \"yardwork/rails/boot\"\n")
+      File.write(File.join(dir, "config", "database.yml"), "# DEV_DATABASE_URL\n# TEST_DATABASE_URL\n")
+
+      repo = Yardwork::GitRepo.new(dir)
+      config = Yardwork::Config.load(dir)
+      report = Yardwork::Doctor.new(repo: repo, config: config).run
+
+      assert_equal "warn", report[:checks].find { |c| c[:name] == "rails_boot" }[:status]
+      assert_equal "warn", report[:checks].find { |c| c[:name] == "database_yml" }[:status]
+    end
+  end
 end

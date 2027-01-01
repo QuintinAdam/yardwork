@@ -29,6 +29,23 @@ class SlotAllocatorTest < Minitest::Test
     end
   end
 
+  def test_treats_dead_pid_lock_as_stale_and_recovers
+    with_temp_git_repo do |main_dir|
+      repo = Yardwork::GitRepo.new(main_dir)
+      cfg = Yardwork::Config.load(main_dir)
+      allocator = Yardwork::SlotAllocator.new(repo: repo, config: cfg)
+      FileUtils.mkdir_p(allocator.lock_path)
+      File.write(File.join(allocator.lock_path, "pid"), "99999999\n")
+
+      assert_predicate allocator, :stale_lock?
+      entered = false
+      allocator.with_lock { entered = true }
+
+      assert entered
+      refute_path_exists allocator.lock_path
+    end
+  end
+
   private
 
   def write_slot_config(main_dir)

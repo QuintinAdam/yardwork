@@ -66,4 +66,27 @@ class ConfigTest < Minitest::Test
       assert_equal 64, err.exit_code
     end
   end
+
+  def test_validates_shared_port_range_and_nested_collections
+    with_temp_git_repo do |dir|
+      FileUtils.mkdir_p(File.join(dir, "config"))
+      File.write(File.join(dir, "config", "worktree.yml"), "postgres:\n  shared_port: 99999\n")
+
+      assert_raises(Yardwork::ConfigError) { Yardwork::Config.load(dir) }
+
+      File.write(File.join(dir, "config", "worktree.yml"), "hooks:\n  after_up: not_an_array\n")
+
+      assert_raises(Yardwork::ConfigError) { Yardwork::Config.load(dir) }
+    end
+  end
+
+  def test_golden_dir_raises_prerequisite_error_without_home_or_overrides
+    with_temp_git_repo do |dir|
+      with_env("YARDWORK_GOLDEN_HOME" => nil, "WORKTREE_GOLDEN_HOME" => nil, "XDG_DATA_HOME" => nil, "HOME" => nil) do
+        cfg = Yardwork::Config.load(dir)
+
+        assert_raises(Yardwork::PrerequisiteError) { cfg.golden_dir }
+      end
+    end
+  end
 end

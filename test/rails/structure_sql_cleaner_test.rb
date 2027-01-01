@@ -56,4 +56,11 @@ class StructureSqlCleanerTest < Minitest::Test
   ensure
     FileUtils.rm_rf(dir) if dir
   end
+
+  def test_handles_quoted_schema_trailing_spaces_and_crlf
+    sql = "CREATE SCHEMA \"public\" ;  \r\nCREATE TABLE users (id bigint);\r\n"
+    cleaned = Yardwork::Rails::StructureSqlCleaner.clean(sql)
+
+    assert_equal "CREATE SCHEMA IF NOT EXISTS public;\r\nCREATE TABLE users (id bigint);\r\n", cleaned
+  end
 end

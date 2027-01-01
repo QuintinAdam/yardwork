@@ -21,4 +21,31 @@ class ToolchainTest < Minitest::Test
       end
     end
   end
+
+  def test_does_not_mix_binaries_across_directories
+    Dir.mktmpdir("yardwork-tc-nomix-") do |dir|
+      fake_bin = File.join(dir, "pg-bin")
+      FileUtils.mkdir_p(fake_bin)
+      %w[pg_ctl initdb].each do |tool|
+        path = File.join(fake_bin, tool)
+        File.write(path, "#!/bin/sh\necho ok\n")
+        FileUtils.chmod(0o755, path)
+      end
+
+      with_env("WORKTREE_PG_BIN" => fake_bin) do
+        tc = Yardwork::Toolchain.new(repo_root: dir)
+
+        assert_nil tc.pg_tool("psql")
+      end
+    end
+  end
+
+  def test_recognizes_mise_toml_for_version_manager_bins
+    Dir.mktmpdir("yardwork-tc-mise-") do |dir|
+      File.write(File.join(dir, "mise.toml"), "[tools]\nruby = \"3.3\"\n")
+      tc = Yardwork::Toolchain.new(repo_root: dir)
+
+      assert tc.send(:version_file?)
+    end
+  end
 end
