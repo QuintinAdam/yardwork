@@ -74,4 +74,21 @@ class PostgresGuardTest < Minitest::Test
       assert_includes conf, "unix_socket_directories = ''"
     end
   end
+
+  def test_write_throwaway_config_locks_loopback_and_port
+    with_temp_git_repo do |dir|
+      cfg = Yardwork::Config.load(dir)
+      tc = Yardwork::Toolchain.new(repo_root: dir, config: cfg)
+      data_dir = File.join(dir, ".worktree", "pg")
+      FileUtils.mkdir_p(data_dir)
+      File.write(File.join(data_dir, "postgresql.conf"), "")
+
+      pg = Yardwork::Adapters::Postgres.new(data_dir: data_dir, port: 54_421, config: cfg, toolchain: tc)
+      pg.send(:write_throwaway_config!, data_dir, 54_421, { "listen_addresses" => "'*'", "port" => 5432 })
+      conf = File.read(File.join(data_dir, "postgresql.conf"))
+
+      assert_includes conf, "listen_addresses = '127.0.0.1'"
+      assert_includes conf, "port = 54421"
+    end
+  end
 end

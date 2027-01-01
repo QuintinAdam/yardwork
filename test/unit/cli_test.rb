@@ -146,4 +146,24 @@ class CLITest < Minitest::Test
       assert_includes out, "Usage: yardwork doctor"
     end
   end
+
+  def test_exec_keeps_worktree_redis_url_when_shell_has_localhost_redis_url
+    with_temp_git_repo do |dir|
+      env_path = File.join(dir, ".worktree", "env")
+      FileUtils.mkdir_p(File.dirname(env_path))
+      Yardwork::EnvFile.new(env_path).write(
+        "WORKTREE_SLOT" => "2", "REDIS_URL" => "redis://127.0.0.1:6402/0"
+      )
+      marker = File.join(dir, "redis_url.txt")
+
+      with_env("REDIS_URL" => "redis://127.0.0.1:6379/0") do
+        code, _out, err = run_cli(
+          "exec", "--", "ruby", "-e", 'File.write(ARGV[0], ENV["REDIS_URL"])', marker, cwd: dir
+        )
+
+        assert_equal 0, code, err
+        assert_equal "redis://127.0.0.1:6402/0", File.read(marker)
+      end
+    end
+  end
 end

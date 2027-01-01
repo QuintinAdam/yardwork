@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "json"
+require "open3"
 require "optparse"
 
 module Yardwork
@@ -106,7 +108,8 @@ module Yardwork
           return unless config.rails_app?
 
           with_preserved_schema do
-            migrate_env = toolchain.augmented_env(env)
+            # Clear caller DATABASE_URL so migrations always target this worktree's isolated cluster.
+            migrate_env = toolchain.augmented_env(env.merge("DATABASE_URL" => nil))
             cmd = %w[bundle exec rails db:migrate]
             out, err, status = Open3.capture3(migrate_env, *cmd, chdir: repo.root)
             raise Error, "Development migrate failed: #{format_cmd_failure(out, err)}" unless status.success?

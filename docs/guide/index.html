@@ -873,7 +873,7 @@ bin/worktree exec --lock -- bundle exec rails test test/models/user_test.rb</cod
         outRedis.textContent = ":" + rdPort;
         hintRedis.textContent = "REDIS_URL=redis://127.0.0.1:" + rdPort + "/0";
         outCustom.textContent = ":" + cPort;
-        hintCustom.textContent = "WORKTREE_FAKE_LLM_PORT=" + cPort;
+        hintCustom.textContent = slot > 0 ? "WORKTREE_FAKE_LLM_PORT=" + cPort : "shared (slot 0)";
 
         var lines = [
           "WORKTREE_SLOT=" + slot

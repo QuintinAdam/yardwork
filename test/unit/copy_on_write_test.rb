@@ -47,6 +47,9 @@ class CopyOnWriteTest < Minitest::Test
       assert_raises(ArgumentError) do
         Yardwork::CopyOnWrite.clone(src, File.join(src, "child"))
       end
+      assert_raises(ArgumentError) do
+        Yardwork::CopyOnWrite.clone(src, base)
+      end
     end
   end
 end

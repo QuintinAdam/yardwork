@@ -6,6 +6,7 @@ require "open3"
 require "securerandom"
 require "socket"
 require "time"
+require "tmpdir"
 
 module Yardwork
   class GoldenCluster # rubocop:disable Metrics/ClassLength
@@ -71,18 +72,20 @@ module Yardwork
       check_divergence!(base_ref) unless allow_diverged
       staging, backup, redis_dir = staging_paths("redis")
       original_meta = metadata
-      CopyOnWrite.clone(dir, staging)
-      pg_port, redis_port = find_ephemeral_ports(@config.redis_enabled? ? 2 : 1)
-      pg = build_pg_adapter(staging, pg_port)
-      redis = build_redis_adapter(redis_dir, redis_port)
+      pg = nil
+      redis = nil
       begin
+        CopyOnWrite.clone(dir, staging)
+        pg_port, redis_port = find_ephemeral_ports(@config.redis_enabled? ? 2 : 1)
+        pg = build_pg_adapter(staging, pg_port)
+        redis = build_redis_adapter(redis_dir, redis_port)
         redis&.start!
         pg.start!
         run_migrations_against(pg_port, redis_port: redis ? redis_port : nil)
         finalize_staging!(pg, staging, backup, source: original_meta["source"] || "golden_migrate", migrated: true,
                                                redis: redis)
       rescue Exception # rubocop:disable Lint/RescueException
-        cleanup_staging_postgres(pg, staging)
+        pg ? cleanup_staging_postgres(pg, staging) : FileUtils.rm_rf(staging)
         redis&.stop!
         raise
       ensure
@@ -195,7 +198,7 @@ module Yardwork
       cleaned = Yardwork::Rails::StructureSqlCleaner.clean(original)
       return structure_sql if cleaned == original
 
-      tmp_path = "#{structure_sql}.yardwork.#{Process.pid}.#{SecureRandom.hex(2)}.tmp"
+      tmp_path = File.join(Dir.tmpdir, "yardwork-structure-#{Process.pid}-#{SecureRandom.hex(4)}.sql")
       File.write(tmp_path, cleaned)
       tmp_path
     end
@@ -227,6 +230,7 @@ module Yardwork
 
     def rails_db_env(pg_port, redis_port:)
       env = @toolchain.augmented_env(
+        "DATABASE_URL" => nil,
         "WORKTREE_PG_PORT" => pg_port.to_s,
         "DEV_DATABASE_URL" => EnvFile.postgres_url(pg_port, @config.dev_database),
         "TEST_DATABASE_URL" => EnvFile.postgres_url(pg_port, @config.test_database),

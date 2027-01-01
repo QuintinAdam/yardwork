@@ -256,12 +256,14 @@ class WorktreeEnvTest < Minitest::Test
       write_file(root, ".worktree/env", <<~ENV_FILE)
         export WORKTREE_SLOT="2"
         export LITERAL_REF="\\$WORKTREE_SLOT"
+        export ESC_BACKSLASH="\\\\$WORKTREE_SLOT"
       ENV_FILE
 
       env = {}
       Yardwork::Rails::WorktreeEnv.boot!(root: root, env: env, argv: [])
 
       assert_equal "$WORKTREE_SLOT", env["LITERAL_REF"]
+      assert_equal '\\2', env["ESC_BACKSLASH"]
     end
   end
 

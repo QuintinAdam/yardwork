@@ -42,13 +42,9 @@ module Yardwork
         private
 
         def filter_env_for_switches(values)
-          skipped = Set.new
-          config.env_switches.each do |switch_key, target_keys|
-            Array(target_keys).each { |k| skipped << k.to_s } if ENV[switch_key.to_s] == "1"
-          end
+          skipped = Rails::WorktreeEnv.compute_skipped_keys(config.to_h, ENV)
           values.each_with_object({}) do |(key, value), acc|
             next if skipped.include?(key)
-            next if key.end_with?("_URL") && Rails::WorktreeEnv.localhost_url?(ENV.fetch(key, nil))
 
             acc[key] = value
           end

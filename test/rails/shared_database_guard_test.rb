@@ -169,6 +169,27 @@ class SharedDatabaseGuardTest < Minitest::Test
     end
   end
 
+  # rubocop:disable-next Minitest/MultipleAssertions
+  def test_blocks_unresolved_url_with_empty_port_and_honors_remote_hostaddr
+    with_temp_root do |root|
+      assert_raises(Yardwork::GuardError) do
+        Yardwork::Rails::SharedDatabaseGuard.check!(
+          "drop", { url: "postgres://127.0.0.1:5432/my%20db?port=", port: nil }, root: root, env: {}, resolver: nil
+        )
+      end
+      assert_nil Yardwork::Rails::SharedDatabaseGuard.check!(
+        "drop", pg_config(host: "localhost").merge(hostaddr: "203.0.113.10"), root: root, env: {}
+      )
+      err = assert_raises(Yardwork::GuardError) do
+        Yardwork::Rails::SharedDatabaseGuard.check!(
+          "drop", pg_config(host: "127.0.0.1", port: nil), root: root, env: { "PGPORT" => "5432" }
+        )
+      end
+
+      assert_includes err.message, "(port 5432)"
+    end
+  end
+
   def test_defaults_test_database_name_on_main_checkout_when_omitted
     with_temp_root(main_checkout: true, config: { "app_name" => "demo_app" }) do |main_root|
       assert_nil Yardwork::Rails::SharedDatabaseGuard.check!(

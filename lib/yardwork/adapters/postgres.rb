@@ -199,6 +199,8 @@ module Yardwork
         raise GuardError,
               "Refusing to drop databases: postmaster.pid data dir '#{pid_data_dir}' " \
               "does not match '#{@data_dir}'."
+      rescue Errno::ENOENT
+        nil
       end
 
       def verify_safe_drop_port!(actual_port, shared_port)
@@ -222,7 +224,8 @@ module Yardwork
         merged = DEFAULT_CONFIG.merge(pg_cfg || {})
         conf_path = File.join(data_dir, "postgresql.conf")
         existing = File.file?(conf_path) ? File.read(conf_path) : ""
-        overrides = {
+        # Keep loopback-only isolation settings locked down even if postgres.config sets them.
+        overrides = merged.merge(
           "listen_addresses" => "'127.0.0.1'",
           "port" => port,
           "unix_socket_directories" => "''",
@@ -231,7 +234,7 @@ module Yardwork
           "full_page_writes" => "off",
           "wal_level" => "minimal",
           "max_wal_senders" => 0
-        }.merge(merged)
+        )
         lines = overrides.map { |key, value| "#{key} = #{value}" }
         block = "\n# Yardwork isolated cluster overrides\n#{lines.join("\n")}\n"
         # Append overrides so initdb defaults (default_text_search_config, timezone, lc_*) stay intact.

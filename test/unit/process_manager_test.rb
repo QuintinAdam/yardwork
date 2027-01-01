@@ -41,6 +41,8 @@ class ProcessManagerTest < Minitest::Test
       deleted_other = "#{main_dir}-deleted"
 
       assert_nil pm.send(:extract_deleted_worktree_path, "#{deleted_other}/tmp/cache", prefix, [main_dir])
+      assert_nil pm.send(:extract_deleted_worktree_path, "#{deleted_other}/foo/bar/.worktree/postgres.log", prefix,
+                         [main_dir])
 
       # Genuine deleted worktree PG file IS flagged.
       assert_equal deleted_other,

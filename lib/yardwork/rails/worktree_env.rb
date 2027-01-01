@@ -125,19 +125,19 @@ module Yardwork
       end
 
       def expand_double_quoted(inner, lookup)
-        placeholder_map = {}
-        protected_inner = inner.gsub(/\\([\\"$`])/) do |match|
+        placeholders = {}
+        protected_inner = inner.gsub(/\\([\\"$`])/) do
           char = Regexp.last_match(1)
-          if char == "$"
-            token = "\x00YD_ESC_DOLLAR_#{placeholder_map.size}\x00"
-            placeholder_map[token] = "$"
+          if ["\\", "$"].include?(char)
+            token = "\x00YD_ESC_#{placeholders.size}\x00"
+            placeholders[token] = char
             token
           else
-            match == '\\"' ? '"' : char
+            char
           end
         end
         expanded = expand_vars(protected_inner, lookup)
-        placeholder_map.each { |token, val| expanded = expanded.gsub(token, val) }
+        placeholders.each { |token, val| expanded = expanded.gsub(token, val) }
         expanded
       end
 

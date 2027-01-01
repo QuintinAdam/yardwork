@@ -29,10 +29,15 @@ find_pg_isready() {
     /usr/local/opt/postgresql@18/bin/pg_isready \
     /usr/local/opt/postgresql@17/bin/pg_isready \
     /usr/local/opt/postgresql@16/bin/pg_isready \
+    /usr/local/opt/postgresql@15/bin/pg_isready \
+    /usr/local/opt/postgresql@14/bin/pg_isready \
     /usr/lib/postgresql/18/bin/pg_isready \
     /usr/lib/postgresql/17/bin/pg_isready \
     /usr/lib/postgresql/16/bin/pg_isready \
-    /nix/var/nix/profiles/default/bin/pg_isready; do
+    /usr/lib/postgresql/15/bin/pg_isready \
+    /usr/lib/postgresql/14/bin/pg_isready \
+    /nix/var/nix/profiles/default/bin/pg_isready \
+    "$HOME/.nix-profile/bin/pg_isready"; do
     if [[ -x "$candidate" ]]; then
       printf '%s' "$candidate"
       return 0

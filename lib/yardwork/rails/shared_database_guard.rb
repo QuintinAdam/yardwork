@@ -44,7 +44,7 @@ module Yardwork
           settings = guard_settings(root)
           return unless blocked_with_settings?(action, config, root, env, settings)
 
-          raise GuardError, build_message(action, config, settings[:shared_port])
+          raise GuardError, build_message(action, config, settings[:shared_port], env)
         end
 
         def blocked?(action, config, root: @configured_root, env: ENV)
@@ -109,7 +109,7 @@ module Yardwork
 
         def local_target?(config)
           hostaddr = config[:hostaddr]
-          return true if hostaddr && !hostaddr.to_s.empty? && local_host?(hostaddr)
+          return local_host?(hostaddr) if hostaddr && !hostaddr.to_s.empty?
 
           local_host?(config[:host])
         end
@@ -154,9 +154,9 @@ module Yardwork
             return resolved.configuration_hash if resolved.respond_to?(:configuration_hash)
           end
 
-          parse_url_config(raw_url).merge(configuration)
+          parse_url_config(raw_url).merge(symbolize_hash(configuration).compact)
         rescue StandardError
-          parse_url_config(raw_url).merge(configuration)
+          parse_url_config(raw_url).merge(symbolize_hash(configuration).compact)
         end
 
         def parse_url_config(url_string)
@@ -167,12 +167,13 @@ module Yardwork
           query = URI.decode_www_form(uri.query.to_s).to_h
           parsed = { adapter: adapter }
           parsed[:host] = query["host"] || uri.host
-          parsed[:hostaddr] = query["hostaddr"] if query["hostaddr"]
-          parsed[:port] = (query["port"] || uri.port).to_i if query["port"] || uri.port
-          db = uri.path.to_s.delete_prefix("/")
+          parsed[:hostaddr] = query["hostaddr"] if query["hostaddr"] && !query["hostaddr"].empty?
+          raw_port = query["port"] && !query["port"].empty? ? query["port"] : uri.port
+          parsed[:port] = raw_port.to_i if raw_port&.to_s&.match?(/\A\d+\z/)
+          db = URI.decode_uri_component(uri.path.to_s.delete_prefix("/"))
           parsed[:database] = db unless db.empty?
           parsed
-        rescue URI::InvalidURIError
+        rescue URI::InvalidURIError, ArgumentError
           {}
         end
 
@@ -182,9 +183,9 @@ module Yardwork
           hash.each_with_object({}) { |(k, v), acc| acc[k.to_sym] = v }
         end
 
-        def build_message(action, config, shared_port)
+        def build_message(action, config, shared_port, env = ENV)
           db = config[:database] || "(unknown)"
-          port = effective_port(config[:port], ENV.fetch("PGPORT", nil), shared_port)
+          port = effective_port(config[:port], env["PGPORT"], shared_port)
           <<~MSG.strip
             [yardwork] Refused to #{action} PostgreSQL database '#{db}' on shared local server (port #{port}).
             Provision an isolated worktree cluster with `bin/worktree up`.

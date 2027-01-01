@@ -2,6 +2,7 @@
 
 require "fileutils"
 require "open3"
+require "securerandom"
 require "socket"
 
 module Yardwork
@@ -64,11 +65,15 @@ module Yardwork
       false
     end
 
-    def clear_stale_lock! # rubocop:disable Naming/PredicateMethod
+    def clear_stale_lock!
       return false unless stale_lock?
 
-      FileUtils.rm_rf(lock_path)
+      reclaimed = "#{lock_path}.stale.#{Process.pid}.#{SecureRandom.hex(4)}"
+      File.rename(lock_path, reclaimed)
+      FileUtils.rm_rf(reclaimed)
       true
+    rescue Errno::ENOENT
+      false
     end
 
     def port_listening?(port, ignore_root: nil)
@@ -127,6 +132,9 @@ module Yardwork
     end
 
     def release_lock!
+      owner = read_lock_pid
+      return if owner && owner != Process.pid
+
       FileUtils.rm_rf(lock_path)
     end
 
@@ -213,11 +221,16 @@ module Yardwork
     def worktree_owns_listening_port?(worktree_root, port, ports)
       if port == ports[:postgres]
         data_dir = File.join(worktree_root, ".worktree", "pg")
-        return Adapters::Postgres.read_postmaster_port(data_dir) == port
+        pg = Adapters::Postgres.new(data_dir: data_dir, port: port, config: @config, toolchain: @toolchain)
+        return pg.running? && pg.postmaster_port == port
       end
       if ports[:redis] && port == ports[:redis]
+        env_path = File.join(worktree_root, ".worktree", "env")
+        return false unless File.file?(env_path) && EnvFile.new(env_path).read["WORKTREE_REDIS_PORT"] == port.to_s
+
         state_dir = File.join(worktree_root, ".worktree", "redis")
-        return Adapters::Redis.new(state_dir: state_dir, port: port, toolchain: @toolchain).running?
+        redis = Adapters::Redis.new(state_dir: state_dir, port: port, toolchain: @toolchain)
+        return redis.running? && redis.send(:redis_process?, redis.pid)
       end
       false
     end

@@ -386,7 +386,7 @@ def strip_redirections(tokens: List[str]) -> Tuple[List[str], List[str], List[st
 def parse_ps_fields(fmt: str) -> set[str]:
     return {
         part.split("=", 1)[0].strip().lower()
-        for part in re.split(r"[,\s]+", fmt)
+        for part in re.split(r"[,\s]+", fmt.lstrip("="))
         if part.strip()
     }
 
@@ -541,9 +541,20 @@ def check_inline_env_dump(cmd: str, args: List[str], exported_env: Dict[str, str
         elif cmd == "node" and tok.startswith("--eval="):
             code = tok.split("=", 1)[1]
             i += 1
-        elif cmd == "awk" and not tok.startswith("-"):
-            code = tok
-            i += 1
+        elif cmd == "awk":
+            if tok in ("-F", "-v", "-f", "--field-separator", "--assign", "--file") and i + 1 < len(args):
+                if tok in ("-f", "--file"):
+                    # External awk script file; skip positional filename inspection.
+                    return None
+                i += 2
+                continue
+            if not tok.startswith("-"):
+                code = tok
+                # Only inspect the first positional program argument, not input filenames.
+                i = len(args)
+            else:
+                i += 1
+                continue
         else:
             i += 1
             continue
@@ -552,7 +563,8 @@ def check_inline_env_dump(cmd: str, args: List[str], exported_env: Dict[str, str
             continue
 
         if cmd in ("ruby", "perl"):
-            for backtick_cmd in BACKTICK_CMD_RE.findall(code):
+            stripped_code = re.sub(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", "", code)
+            for backtick_cmd in BACKTICK_CMD_RE.findall(stripped_code):
                 reason = inspect_command(backtick_cmd, exported_env, depth + 1)
                 if reason:
                     return reason
@@ -653,15 +665,50 @@ def configured_shared_pg_port() -> int:
     return 5432
 
 
+PSQL_IGNORED_VALUE_FLAGS = {
+    "-c",
+    "--command",
+    "-f",
+    "--file",
+    "-U",
+    "--username",
+    "-v",
+    "--variable",
+    "--set",
+    "-o",
+    "--output",
+    "-L",
+    "--log-file",
+    "-P",
+    "--pset",
+    "-F",
+    "--field-separator",
+    "-R",
+    "--record-separator",
+    "-T",
+    "--table-attr",
+}
+
+
 def parse_pg_target(args: List[str], env_vars: Dict[str, str]) -> Tuple[str, int]:
     """Return (host, port) inferred from CLI flags, connection URI, conninfo, or env."""
-    host = env_vars.get("PGHOSTADDR") or env_vars.get("PGHOST", "")
+    host = env_vars.get("PGHOST", "")
+    hostaddr = env_vars.get("PGHOSTADDR", "")
     port_str = env_vars.get("PGPORT", "")
 
     i = 0
     while i < len(args):
         tok = args[i]
         if tok == "--":
+            i += 1
+            continue
+        if tok in PSQL_IGNORED_VALUE_FLAGS and i + 1 < len(args):
+            i += 2
+            continue
+        if tok.startswith(("--command=", "--file=", "--username=", "--variable=", "--set=", "--output=")):
+            i += 1
+            continue
+        if tok.startswith(("-c", "-f", "-U", "-v", "-o")) and len(tok) > 2:
             i += 1
             continue
         if tok in ("-p", "--port") and i + 1 < len(args):
@@ -710,7 +757,9 @@ def parse_pg_target(args: List[str], env_vars: Dict[str, str]) -> Tuple[str, int
         port = int(port_str) if port_str else 5432
     except ValueError:
         port = 5432
-    return host.lower().strip("[]"), port
+    # libpq gives PGHOSTADDR precedence over -h / PGHOST when set.
+    effective_host = hostaddr or host
+    return effective_host.lower().strip("[]"), port
 
 
 def is_local_shared_pg(host: str, port: int) -> bool:
@@ -719,8 +768,46 @@ def is_local_shared_pg(host: str, port: int) -> bool:
     return host in LOCAL_HOSTS or host.startswith("/") or bool(re.match(r"^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$", host))
 
 
+def strip_sql_comments_outside_quotes(sql: str) -> str:
+    """Remove /*...*/ and --... comments without stripping literals inside single quotes."""
+    out: List[str] = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            out.append("'")
+            i += 1
+            while i < n:
+                out.append(sql[i])
+                if sql[i] == "'":
+                    if i + 1 < n and sql[i + 1] == "'":
+                        out.append("'")
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "-" and i + 1 < n and sql[i + 1] == "-":
+            while i < n and sql[i] != "\n":
+                i += 1
+            out.append(" ")
+            continue
+        if ch == "/" and i + 1 < n and sql[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (sql[i] == "*" and sql[i + 1] == "/"):
+                i += 1
+            i += 2
+            out.append(" ")
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def sql_contains_drop_db(sql: str) -> bool:
-    stripped = SQL_COMMENT_RE.sub(" ", sql)
+    stripped = strip_sql_comments_outside_quotes(sql)
     return bool(DROP_DB_SQL_RE.search(stripped))
 
 
@@ -787,7 +874,15 @@ def check_psql(
             except OSError:
                 continue
 
-    has_drop_sql = piped_sql or any(sql_contains_drop_db(sql) for sql in sql_fragments)
+    has_explicit_command = False
+    for i, tok in enumerate(args):
+        if tok in ("-c", "--command") or tok.startswith("--command=") or (tok.startswith("-c") and len(tok) > 2):
+            has_explicit_command = True
+            break
+
+    reads_stdin_file = "-" in sql_files
+    use_piped_sql = piped_sql and (not has_explicit_command or reads_stdin_file)
+    has_drop_sql = use_piped_sql or any(sql_contains_drop_db(sql) for sql in sql_fragments)
     if not has_drop_sql:
         return None
 
@@ -836,8 +931,16 @@ def is_protected_worktree_path(raw_path: str) -> bool:
 def check_destructive_fs(cmd: str, args: List[str]) -> Optional[str]:
     if cmd == "find":
         if "-delete" in args:
-            roots = [tok for tok in args if not tok.startswith("-") and tok not in ("!", "(", ")")]
+            # Only inspect leading root path arguments before the first flag/expression token.
+            roots: List[str] = []
+            for tok in args:
+                if tok.startswith("-") or tok in ("!", "(", ")"):
+                    break
+                roots.append(tok)
+            has_worktree_prune = "-prune" in args and any(".worktree" in tok for tok in args)
             for target in roots:
+                if has_worktree_prune and normalize_path_token(target) in ("", "."):
+                    continue
                 if is_protected_worktree_path(target):
                     return (
                         f"Blocked `find -delete` on protected worktree path `{target}`. "
@@ -924,32 +1027,28 @@ def inspect_simple_command(
 
     # Unwrap `env` when used to invoke a command; block bare `env` dumps.
     if cmd == "env":
+        expanded_args = list(args)
         env_idx = 0
-        while env_idx < len(args):
-            tok = args[env_idx]
+        while env_idx < len(expanded_args):
+            tok = expanded_args[env_idx]
             if tok == "--":
                 env_idx += 1
                 break
-            if tok in ("-S", "--split-string") and env_idx + 1 < len(args):
-                try:
-                    split_tokens = shlex.split(args[env_idx + 1])
-                except ValueError:
-                    split_tokens = args[env_idx + 1].split()
-                reason = inspect_simple_command(split_tokens, local_env, depth + 1, piped_sql=piped_sql)
-                if reason:
-                    return reason
-                env_idx += 2
-                continue
-            if tok.startswith("--split-string="):
-                payload = tok.split("=", 1)[1]
+            if tok in ("-S", "--split-string") and env_idx + 1 < len(expanded_args):
+                payload = expanded_args[env_idx + 1]
                 try:
                     split_tokens = shlex.split(payload)
                 except ValueError:
                     split_tokens = payload.split()
-                reason = inspect_simple_command(split_tokens, local_env, depth + 1, piped_sql=piped_sql)
-                if reason:
-                    return reason
-                env_idx += 1
+                expanded_args = expanded_args[:env_idx] + split_tokens + expanded_args[env_idx + 2 :]
+                continue
+            if tok.startswith("--split-string=") or (tok.startswith("-S") and len(tok) > 2):
+                payload = tok.split("=", 1)[1] if tok.startswith("--split-string=") else tok[2:]
+                try:
+                    split_tokens = shlex.split(payload)
+                except ValueError:
+                    split_tokens = payload.split()
+                expanded_args = expanded_args[:env_idx] + split_tokens + expanded_args[env_idx + 1 :]
                 continue
             if tok in ("-u", "--unset", "-C", "--chdir"):
                 env_idx += 2
@@ -963,12 +1062,12 @@ def inspect_simple_command(
                 env_idx += 1
                 continue
             break
-        if env_idx >= len(args):
+        if env_idx >= len(expanded_args):
             return (
                 "Blocked bare `env` dump. Use `printenv <VAR>` for a single variable "
                 "or `env VAR=1 <command>` to scope an override."
             )
-        return inspect_simple_command(args[env_idx:], local_env, depth + 1, piped_sql=piped_sql)
+        return inspect_simple_command(expanded_args[env_idx:], local_env, depth + 1, piped_sql=piped_sql)
 
     # Recursively inspect shell `-c "..."` strings.
     if cmd in SHELL_INTERPRETERS:
@@ -1122,7 +1221,8 @@ def split_pipelines(command: str) -> List[List[List[str]]]:
             continue
         if ch == "|" and (i + 1 >= n or command[i + 1] != "|"):
             flush_command()
-            i += 1
+            # Handle bash/zsh `|&` (pipe stdout+stderr) as a pipe, not a command separator.
+            i += 2 if i + 1 < n and command[i + 1] == "&" else 1
             continue
         if ch in ("|", "&"):
             if ch == "&" and i + 1 < n and command[i + 1] == ">":
@@ -1141,7 +1241,8 @@ def split_pipelines(command: str) -> List[List[List[str]]]:
             i += 1
             continue
         if ch in ("(", ")"):
-            flush_pipeline()
+            # Keep subshell parens inside a pipeline stage so `echo DROP DATABASE | (psql)` stays linked.
+            flush_token()
             i += 1
             continue
         if ch in ("<", ">"):

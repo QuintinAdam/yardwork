@@ -111,9 +111,14 @@ module Yardwork
     end
 
     def self.merge_configured_env(env, config)
+      base_env = env.each_with_object({}) { |(k, v), acc| acc[k.to_s] = v.to_s unless FORBIDDEN_KEYS.include?(k.to_s) }
       merged = {}
-      (config.env_defaults || {}).each { |k, v| assign_safe_env(merged, k, v, merged) }
-      env.each { |k, v| assign_safe_env(merged, k, v, merged) }
+      defaults_lookup = base_env.dup
+      (config.env_defaults || {}).each do |k, v|
+        assign_safe_env(merged, k, v, defaults_lookup)
+        defaults_lookup[k.to_s] ||= merged[k.to_s] if merged.key?(k.to_s)
+      end
+      base_env.each { |k, v| assign_safe_env(merged, k, v, merged) }
       (config.env_overrides || {}).each { |k, v| assign_safe_env(merged, k, v, merged) }
       merged["PGGSSENCMODE"] ||= "disable"
       merged
@@ -128,9 +133,12 @@ module Yardwork
     end
 
     def self.expand_known_vars(value, lookup)
-      value.gsub(/(?<!\\)\$\{([A-Za-z_][A-Za-z0-9_]*)\}|(?<!\\)\$([A-Za-z_][A-Za-z0-9_]*)/) do |match|
-        name = Regexp.last_match(1) || Regexp.last_match(2)
-        lookup.key?(name) ? lookup[name].to_s : match
+      value.gsub(/(\\*)(\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*))/) do |match|
+        slashes = Regexp.last_match(1)
+        next match if slashes.length.odd?
+
+        name = Regexp.last_match(3) || Regexp.last_match(4)
+        lookup.key?(name) ? "#{slashes}#{lookup[name]}" : match
       end
     end
 

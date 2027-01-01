@@ -20,7 +20,7 @@ Minimal Yardwork configuration for a Rails 8 application using PostgreSQL, `db/s
    ```
 
 2. Replace `config/worktree.yml` with the template in this directory and update `app_name`, `dev_database`, and `test_database` (default: `my_app`).
-3. Merge `config/database.yml.snippet` into `config/database.yml` so `primary`, `cache`, `queue`, and `cable` under `development` read `ENV["DEV_DATABASE_URL"]` (with `ENV["DATABASE_URL"]` taking precedence) and `primary` under `test` reads `ENV["TEST_DATABASE_URL"]`.
+3. Merge `config/database.yml.snippet` into `config/database.yml` so `primary`, `cache`, `queue`, and `cable` under `development` read `ENV["DEV_DATABASE_URL"]` and `primary` under `test` reads `ENV["TEST_DATABASE_URL"]` (with `ENV["DATABASE_URL"]` taking precedence in both environments).
 4. Copy `Procfile.dev` (binds Puma to `${PORT:-4000}` and runs `bin/jobs` for Solid Queue).
 5. Verify prerequisites and build the stopped golden cluster:
 

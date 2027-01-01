@@ -59,13 +59,15 @@ class EnvFileTest < Minitest::Test
       FileUtils.mkdir_p(File.join(dir, "config"))
       File.write(
         File.join(dir, "config", "worktree.yml"),
-        "ports:\n  custom:\n    fake_llm: 4700\nenv:\n  overrides:\n    OPENAI_BASE_URL: \"http://127.0.0.1:$WORKTREE_FAKE_LLM_PORT\"\n"
+        "ports:\n  custom:\n    fake_llm: 4700\nenv:\n  defaults:\n    APP_URL: \"http://127.0.0.1:$PORT\"\n  " \
+        "overrides:\n    OPENAI_BASE_URL: \"http://127.0.0.1:$WORKTREE_FAKE_LLM_PORT\"\n"
       )
       cfg = Yardwork::Config.load(dir)
       linked = Yardwork::EnvFile.build_linked_env(
         config: cfg, slot: 2, ports: { rails: 4002, postgres: 54_402, custom: { fake_llm: 4702 } }
       )
 
+      assert_equal "http://127.0.0.1:4002", linked["APP_URL"]
       assert_equal "http://127.0.0.1:4702", linked["OPENAI_BASE_URL"]
 
       path = File.join(dir, ".worktree", "env")

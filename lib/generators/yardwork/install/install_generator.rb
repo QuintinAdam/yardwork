@@ -115,10 +115,6 @@ module Yardwork
         @redis_enabled ||= gemfile_matches?(/^\s*gem\s+["'](?:redis|sidekiq)["']/)
       end
 
-      def pg_bin_dir
-        @pg_bin_dir ||= detect_pg_bin_dir
-      end
-
       def max_locks_per_transaction
         @max_locks_per_transaction ||= gemfile_matches?(/^\s*gem\s+["'](?:ros-)?apartment["']/) ? 1024 : 256
       end
@@ -143,17 +139,6 @@ module Yardwork
         end
 
         sanitize_name(File.basename(destination_root))
-      end
-
-      def detect_pg_bin_dir
-        if defined?(Yardwork::Toolchain)
-          detected = Yardwork::Toolchain.new(repo_root: destination_root).pg_bin_dir
-          return detected if detected && !detected.empty?
-        end
-
-        "auto"
-      rescue StandardError
-        "auto"
       end
 
       def gemfile_matches?(pattern)

@@ -200,7 +200,7 @@ module Yardwork
       remainder = path.delete_prefix(prefix)
       segment, rest = remainder.split("/", 2)
       return nil if segment.nil? || segment.empty? || rest.nil?
-      return nil unless rest.match?(%r{\A\.worktree/(?:pg|redis)(?:/|\z)|\.worktree/(?:postgres|redis)\.log\z})
+      return nil unless rest.match?(%r{\A\.worktree/(?:(?:pg|redis)(?:/|\z)|(?:postgres|redis)\.log\z)})
 
       candidate = "#{prefix}#{segment}"
       return nil if active_roots.include?(candidate)

@@ -26,16 +26,32 @@ module Yardwork
     def clone(src, dest, forced_strategy: nil)
       raise ArgumentError, "Source path does not exist: #{src}" unless File.exist?(src)
 
-      canonical_src = GitRepo.canonical(src)
-      canonical_dest = GitRepo.canonical(dest)
-      if canonical_dest == canonical_src || canonical_dest.start_with?("#{canonical_src}/")
-        raise ArgumentError, "Destination path cannot be inside source path: #{dest}"
+      canonical_src = resolve_existing_canonical(src)
+      canonical_dest = resolve_existing_canonical(dest)
+      if canonical_dest == canonical_src ||
+         canonical_dest.start_with?("#{canonical_src}/") ||
+         canonical_src.start_with?("#{canonical_dest}/")
+        raise ArgumentError, "Destination path cannot overlap with source path: #{dest}"
       end
 
       FileUtils.mkdir_p(File.dirname(dest))
       chosen = forced_strategy || strategy
 
       perform_clone(src, dest, chosen)
+    end
+
+    def resolve_existing_canonical(path)
+      current = File.expand_path(path.to_s)
+      suffix = []
+      until File.exist?(current)
+        parent = File.dirname(current)
+        break if parent == current
+
+        suffix.unshift(File.basename(current))
+        current = parent
+      end
+      base = File.exist?(current) ? GitRepo.canonical(current) : current
+      suffix.empty? ? base : File.join(base, *suffix)
     end
 
     def detect_strategy
