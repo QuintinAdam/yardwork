@@ -43,13 +43,21 @@ module Yardwork
       def start!(check_limits: true)
         raise PrerequisiteError, "PostgreSQL data directory missing: #{@data_dir}" unless initialized?
 
+        existing_port = postmaster_port
+        if running? && ready_on?(existing_port || @port)
+          return true if existing_port.nil? || existing_port == @port
+
+          raise Error,
+                "PostgreSQL in #{@data_dir} is already running on port #{existing_port} (requested #{@port}). " \
+                "Stop it first with `yardwork down`."
+        end
+
         SystemLimits.check_shm_capacity! if check_limits
         self.class.set_port(@data_dir, @port)
-        return true if running? && ready?
 
         FileUtils.mkdir_p(File.dirname(@log_path))
         pg_ctl = @toolchain.pg_tool!("pg_ctl")
-        run_cmd!(pg_ctl, "-D", @data_dir, "-l", @log_path, "-w", "-t", "60", "start")
+        run_cmd!(pg_ctl, "-D", @data_dir, "-l", @log_path, "-w", "-t", "60", "start", log_tail: @log_path)
         wait_until_ready!
         true
       end
@@ -65,7 +73,7 @@ module Yardwork
 
       def running?
         p = pid
-        return false unless p
+        return false unless p&.positive?
 
         Process.kill(0, p)
         true
@@ -76,20 +84,18 @@ module Yardwork
       end
 
       def ready?
-        pg_isready = @toolchain.pg_tool("pg_isready")
-        return false unless pg_isready
-
-        _out, _err, status = Open3.capture3(pg_isready, "-h", "127.0.0.1", "-p", @port.to_s, "-q")
-        status.success?
-      rescue Errno::ENOENT
-        false
+        ready_on?(@port)
       end
 
       def pid
         return nil unless pid_file_exists?
 
         first_line = File.foreach(pid_file_path).first
-        first_line ? first_line.strip.to_i : nil
+        raw = first_line&.strip
+        return nil unless raw&.match?(/\A\d+\z/)
+
+        value = raw.to_i
+        value.positive? ? value : nil
       rescue Errno::ENOENT
         nil
       end
@@ -130,12 +136,13 @@ module Yardwork
 
       def drop_all_databases!
         actual_port = self.class.read_postmaster_port(@data_dir)
+        verify_safe_drop_data_dir!
         verify_safe_drop_port!(actual_port, @config.shared_port)
 
         list_user_databases(actual_port).each do |db_name|
           terminate_connections(actual_port, db_name)
           dropdb = @toolchain.pg_tool!("dropdb")
-          run_cmd(dropdb, "--if-exists", "-h", "127.0.0.1", "-p", actual_port.to_s, db_name)
+          run_cmd!(dropdb, "--if-exists", "-h", "127.0.0.1", "-p", actual_port.to_s, db_name)
         end
       end
 
@@ -172,37 +179,63 @@ module Yardwork
 
       private
 
+      def ready_on?(target_port)
+        pg_isready = @toolchain.pg_tool("pg_isready")
+        return false unless pg_isready
+
+        _out, _err, status = Open3.capture3(pg_isready, "-h", "127.0.0.1", "-p", target_port.to_s, "-q")
+        status.success?
+      rescue Errno::ENOENT
+        false
+      end
+
+      def verify_safe_drop_data_dir!
+        return unless pid_file_exists?
+
+        pid_data_dir = File.readlines(pid_file_path)[1]&.strip
+        return if pid_data_dir.nil? || pid_data_dir.empty?
+        return if GitRepo.canonical(pid_data_dir) == GitRepo.canonical(@data_dir)
+
+        raise GuardError,
+              "Refusing to drop databases: postmaster.pid data dir '#{pid_data_dir}' " \
+              "does not match '#{@data_dir}'."
+      end
+
       def verify_safe_drop_port!(actual_port, shared_port)
         if actual_port.nil? || !actual_port.is_a?(Integer) || actual_port <= 0
           raise GuardError, "Refusing to drop databases: postmaster.pid port is missing or invalid."
         end
 
-        return unless actual_port == shared_port
+        if actual_port == shared_port
+          raise GuardError,
+                "Refusing to drop databases on shared PostgreSQL port #{shared_port}! " \
+                "Only isolated worktree clusters may be wiped."
+        end
+
+        return if actual_port == @port
 
         raise GuardError,
-              "Refusing to drop databases on shared PostgreSQL port #{shared_port}! " \
-              "Only isolated worktree clusters may be wiped."
+              "Refusing to drop databases: postmaster.pid port #{actual_port} does not match expected port #{@port}."
       end
 
       def write_throwaway_config!(data_dir, port, pg_cfg)
         merged = DEFAULT_CONFIG.merge(pg_cfg || {})
         conf_path = File.join(data_dir, "postgresql.conf")
-        settings = <<~CONF
-          # Yardwork isolated cluster configuration
-          listen_addresses = '127.0.0.1'
-          port = #{port}
-          unix_socket_directories = ''
-          fsync = off
-          synchronous_commit = off
-          full_page_writes = off
-          wal_level = minimal
-          max_wal_senders = 0
-          max_connections = #{merged["max_connections"]}
-          shared_buffers = #{merged["shared_buffers"]}
-          max_wal_size = #{merged["max_wal_size"]}
-          max_locks_per_transaction = #{merged["max_locks_per_transaction"]}
-        CONF
-        File.write(conf_path, settings)
+        existing = File.file?(conf_path) ? File.read(conf_path) : ""
+        overrides = {
+          "listen_addresses" => "'127.0.0.1'",
+          "port" => port,
+          "unix_socket_directories" => "''",
+          "fsync" => "off",
+          "synchronous_commit" => "off",
+          "full_page_writes" => "off",
+          "wal_level" => "minimal",
+          "max_wal_senders" => 0
+        }.merge(merged)
+        lines = overrides.map { |key, value| "#{key} = #{value}" }
+        block = "\n# Yardwork isolated cluster overrides\n#{lines.join("\n")}\n"
+        # Append overrides so initdb defaults (default_text_search_config, timezone, lc_*) stay intact.
+        File.write(conf_path, "#{existing.rstrip}#{block}")
       end
 
       def pid_file_path
@@ -217,8 +250,9 @@ module Yardwork
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
         until ready?
           if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-            raise Error,
-                  "PostgreSQL on port #{@port} failed to become ready."
+            tail = tail_log(@log_path)
+            suffix = tail.empty? ? "" : "\n#{tail}"
+            raise Error, "PostgreSQL on port #{@port} failed to become ready.#{suffix}"
           end
 
           sleep(0.1)
@@ -254,16 +288,22 @@ module Yardwork
         value.to_s.gsub("'", "''")
       end
 
-      def run_cmd(*)
-        Open3.capture3(*)
-      end
-
-      def run_cmd!(*args)
+      def run_cmd!(*args, log_tail: nil)
         out, err, status = Open3.capture3(*args)
         return out if status.success?
 
         detail = err.strip.empty? ? out.strip : err.strip
-        raise Error, "Command failed (#{File.basename(args.first)}): #{detail}"
+        tail = log_tail ? tail_log(log_tail) : ""
+        extra = tail.empty? ? "" : "\n#{tail}"
+        raise Error, "Command failed (#{File.basename(args.first)}): #{detail}#{extra}"
+      end
+
+      def tail_log(path, max_lines: 20)
+        return "" unless path && File.file?(path)
+
+        File.readlines(path).last(max_lines).join.strip
+      rescue Errno::ENOENT, Errno::EACCES
+        ""
       end
     end
   end

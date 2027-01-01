@@ -47,7 +47,7 @@ module Yardwork
         wait_for_exit(remaining, timeout: 2)
       end
 
-      alive
+      alive.reject { |pid| process_alive?(pid) }
     end
 
     def orphaned_service_processes(repo)
@@ -144,7 +144,7 @@ module Yardwork
     def discover_lsof_service_files
       return [] unless @toolchain.lsof_path
 
-      args = ["-nP", "-c", "postgres", "-c", "postmaster", "-c", "redis-server", "-Fpcn"]
+      args = ["+c", "0", "-nP", "-c", "postgres", "-c", "postmaster", "-c", "redis-server", "-Fpcn"]
       out, _err, _status = Open3.capture3(@toolchain.lsof_path, *args, chdir: "/")
       parse_lsof_pcn(out, path_key: :path)
     rescue Errno::ENOENT
@@ -198,12 +198,14 @@ module Yardwork
       return nil unless path&.start_with?(prefix)
 
       remainder = path.delete_prefix(prefix)
-      segment = remainder.split("/", 2).first
-      return nil if segment.nil? || segment.empty?
+      segment, rest = remainder.split("/", 2)
+      return nil if segment.nil? || segment.empty? || rest.nil?
+      return nil unless rest.match?(%r{\A\.worktree/(?:pg|redis)(?:/|\z)|\.worktree/(?:postgres|redis)\.log\z})
 
       candidate = "#{prefix}#{segment}"
       return nil if active_roots.include?(candidate)
-      return nil if File.directory?(candidate) && File.file?(File.join(candidate, ".git"))
+      # Both linked worktrees (.git file) and standalone sibling repos (.git dir) are alive.
+      return nil if File.directory?(candidate) && File.exist?(File.join(candidate, ".git"))
 
       candidate
     end

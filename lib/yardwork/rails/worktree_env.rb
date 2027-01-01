@@ -6,18 +6,19 @@ require "yaml"
 
 module Yardwork
   module Rails
-    module WorktreeEnv
+    module WorktreeEnv # rubocop:disable Metrics/ModuleLength
       LINE_PATTERN = /\A(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)\z/
       FORBIDDEN_KEYS = %w[DATABASE_URL].freeze
+      DATABASE_URL_OVERRIDES = %w[DEV_DATABASE_URL TEST_DATABASE_URL].freeze
       MAIN_TEST_KEYS = %w[TEST_DATABASE_URL WORKTREE_PG_PORT].freeze
       LOCALHOST_HOSTS = %w[127.0.0.1 localhost ::1].freeze
       TEST_TASK_PATTERN = /\A(?:test|spec|db:test)(?::|\z)/
       TEST_FILE_PATTERN = /(?:_test|_spec)\.rb\z/
       TEST_COMMANDS = %w[rspec minitest].freeze
       DEFAULT_PG_BIN_DIRS = [
-        *[18, 17, 16].map { |v| "/opt/homebrew/opt/postgresql@#{v}/bin" },
-        *[18, 17, 16].map { |v| "/usr/local/opt/postgresql@#{v}/bin" },
-        *[18, 17, 16].map { |v| "/usr/lib/postgresql/#{v}/bin" },
+        *[18, 17, 16, 15, 14].map { |v| "/opt/homebrew/opt/postgresql@#{v}/bin" },
+        *[18, 17, 16, 15, 14].map { |v| "/usr/local/opt/postgresql@#{v}/bin" },
+        *[18, 17, 16, 15, 14].map { |v| "/usr/lib/postgresql/#{v}/bin" },
         "/nix/var/nix/profiles/default/bin"
       ].freeze
 
@@ -73,7 +74,16 @@ module Yardwork
       end
 
       def main_checkout?(root) = File.directory?(File.join(root, ".git"))
-      def linked_worktree?(root) = File.file?(File.join(root, ".git"))
+
+      def linked_worktree?(root)
+        git_marker = File.join(root, ".git")
+        return false unless File.file?(git_marker)
+
+        first_line = File.foreach(git_marker).first&.strip.to_s
+        first_line.start_with?("gitdir:") && first_line.include?("/worktrees/")
+      rescue Errno::ENOENT, Errno::EACCES
+        false
+      end
 
       def load_config(root)
         base = load_yaml_hash(File.join(root, "config", "worktree.yml"))
@@ -115,8 +125,20 @@ module Yardwork
       end
 
       def expand_double_quoted(inner, lookup)
-        unescaped = inner.gsub(/\\([\\"$`])/, '\1')
-        expand_vars(unescaped, lookup)
+        placeholder_map = {}
+        protected_inner = inner.gsub(/\\([\\"$`])/) do |match|
+          char = Regexp.last_match(1)
+          if char == "$"
+            token = "\x00YD_ESC_DOLLAR_#{placeholder_map.size}\x00"
+            placeholder_map[token] = "$"
+            token
+          else
+            match == '\\"' ? '"' : char
+          end
+        end
+        expanded = expand_vars(protected_inner, lookup)
+        placeholder_map.each { |token, val| expanded = expanded.gsub(token, val) }
+        expanded
       end
 
       def expand_vars(str, lookup)
@@ -137,7 +159,10 @@ module Yardwork
       end
 
       def test_run?(env: ENV, argv: ARGV)
-        env["RAILS_ENV"] == "test" || Array(argv).any? { |arg| test_arg?(arg.to_s) } || rake_test_task?
+        env["RAILS_ENV"] == "test" ||
+          TEST_COMMANDS.include?(File.basename($PROGRAM_NAME.to_s)) ||
+          Array(argv).any? { |arg| test_arg?(arg.to_s) } ||
+          rake_test_task?
       end
 
       def test_arg?(arg)
@@ -161,7 +186,18 @@ module Yardwork
       end
 
       def isolated_env_name?(env)
-        %w[development test].include?(env["RAILS_ENV"] || env["RACK_ENV"] || "development")
+        env_name = env["RAILS_ENV"] || env["RACK_ENV"]
+        return %w[development test].include?(env_name) if env_name
+
+        # Avoid blocking informational CLI commands such as `rails -v` or `rake -T`.
+        !info_only_invocation?(ARGV)
+      end
+
+      def info_only_invocation?(argv)
+        args = Array(argv).map(&:to_s)
+        return false if args.empty?
+
+        args.all? { |a| %w[-v --version -h --help -T --tasks].include?(a) }
       end
 
       def refuse!(root, on_refusal)
@@ -178,6 +214,8 @@ module Yardwork
 
       def compute_skipped_keys(config, env)
         skipped = Set.new
+        # Explicit DATABASE_URL always wins over .worktree/env's DEV/TEST_DATABASE_URL.
+        DATABASE_URL_OVERRIDES.each { |k| skipped << k } if present?(env["DATABASE_URL"])
         switches = config.dig("env", "switches")
         overrides = config.dig("env", "overrides")
         collect_switch_skips(skipped, switches, env)
@@ -221,7 +259,10 @@ module Yardwork
 
       def main_test_cluster_enabled?(config)
         pg_flag = config.dig("postgres", "main_checkout_test_cluster")
-        pg_flag.nil? ? config.dig("guards", "main_checkout_test_cluster") == true : pg_flag == true
+        return pg_flag == true unless pg_flag.nil?
+
+        guard_flag = config.dig("guards", "main_checkout_test_cluster")
+        guard_flag.nil? || guard_flag == true
       end
 
       def main_test_port(config, env)

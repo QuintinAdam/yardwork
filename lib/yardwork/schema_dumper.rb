@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
 require "open3"
+require "securerandom"
 
 module Yardwork
   class SchemaDumper
+    MAX_PG_IDENTIFIER = 63
+
     attr_reader :repo, :config, :toolchain
 
     def initialize(repo:, config:, toolchain: nil)
@@ -13,7 +16,7 @@ module Yardwork
     end
 
     def dump!(pg_port:)
-      scratch_db = "#{@config.app_name}_dump_#{Process.pid}_#{Time.now.to_i}"
+      scratch_db = build_scratch_db_name
       createdb = @toolchain.pg_tool!("createdb")
       dropdb = @toolchain.pg_tool!("dropdb")
 
@@ -24,7 +27,7 @@ module Yardwork
         Open3.capture3(dropdb, "--if-exists", "-h", "127.0.0.1", "-p", pg_port.to_s, scratch_db)
       end
 
-      schema_path
+      @config.rails_app? ? schema_path : nil
     end
 
     def schema_path
@@ -54,11 +57,22 @@ module Yardwork
       run_cmd!(psql, "-h", "127.0.0.1", "-p", pg_port.to_s, "-v", "ON_ERROR_STOP=1", "-f", schema_path, scratch_db)
     end
 
+    def build_scratch_db_name
+      suffix = "_dump_#{Process.pid}_#{Time.now.to_i}_#{SecureRandom.hex(2)}"
+      max_prefix = [MAX_PG_IDENTIFIER - suffix.length, 1].max
+      prefix = Config.sanitize_name(@config.app_name)[0, max_prefix].sub(/_+\z/, "")
+      prefix = "app" if prefix.empty?
+      "#{prefix}#{suffix}"
+    end
+
     def run_rails_if_available(pg_port, scratch_db, *tasks)
       return unless @config.rails_app?
 
+      scratch_url = EnvFile.postgres_url(pg_port, scratch_db)
       env = @toolchain.augmented_env(
-        "DATABASE_URL" => EnvFile.postgres_url(pg_port, scratch_db),
+        "DATABASE_URL" => scratch_url,
+        "DEV_DATABASE_URL" => scratch_url,
+        "TEST_DATABASE_URL" => scratch_url,
         "PGGSSENCMODE" => "disable"
       )
       run_cmd!(env, "bundle", "exec", "rails", *tasks, chdir: @repo.root)

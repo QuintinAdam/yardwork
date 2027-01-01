@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "uri"
 require_relative "../errors"
 require_relative "worktree_env"
 
@@ -7,7 +8,7 @@ module Yardwork
   module Rails
     module SharedDatabaseGuard
       DEFAULT_SHARED_PORT = 5432
-      LOCAL_HOSTS = ["", "localhost", "127.0.0.1", "::1"].freeze
+      LOCAL_HOSTS = ["", "localhost", "127.0.0.1", "0.0.0.0", "::1"].freeze
 
       module PrependedMethods
         def drop(configuration, *arguments)
@@ -57,9 +58,9 @@ module Yardwork
           return false unless settings[:block_shared_db_drop]
           return false if env["ALLOW_SHARED_DB_DROP"] == "1"
           return false unless postgres_adapter?(config[:adapter])
-          return false unless local_host?(config[:host])
+          return false unless local_target?(config)
 
-          effective_port = effective_port(config[:port], settings[:shared_port])
+          effective_port = effective_port(config[:port], env["PGPORT"], settings[:shared_port])
           return false unless effective_port == settings[:shared_port]
           return false if allowed_main_test_purge?(action, config[:database], root, settings)
 
@@ -76,13 +77,21 @@ module Yardwork
           yaml = root ? WorktreeEnv.load_config(root) : {}
           guards = yaml["guards"].is_a?(Hash) ? yaml["guards"] : {}
           pg = yaml["postgres"].is_a?(Hash) ? yaml["postgres"] : {}
+          app_name = yaml["app_name"].to_s
+          app_name = File.basename(root) if app_name.empty? && root
+          default_test_db = app_name.empty? ? nil : "#{sanitize_app_name(app_name)}_test"
 
           {
             shared_port: (pg["shared_port"] || DEFAULT_SHARED_PORT).to_i,
-            test_database: pg["test_database"],
+            test_database: pg["test_database"] || default_test_db,
             block_shared_db_drop: guards.fetch("block_shared_db_drop", true) != false,
             allow_main_test_purge: guards.fetch("allow_main_test_purge", true) != false
           }
+        end
+
+        def sanitize_app_name(name)
+          cleaned = name.to_s.downcase.gsub(/[^a-z0-9_]+/, "_").gsub(/\A_+|_+\z/, "")
+          cleaned.empty? ? "app" : cleaned
         end
 
         def allowed_main_test_purge?(action, database, root, settings)
@@ -98,17 +107,27 @@ module Yardwork
           adapter.to_s.downcase.start_with?("postg")
         end
 
+        def local_target?(config)
+          hostaddr = config[:hostaddr]
+          return true if hostaddr && !hostaddr.to_s.empty? && local_host?(hostaddr)
+
+          local_host?(config[:host])
+        end
+
         def local_host?(host)
           return true if host.nil?
 
           normalized = host.to_s.strip.downcase.delete_prefix("[").delete_suffix("]")
-          LOCAL_HOSTS.include?(normalized) || normalized.start_with?("/")
+          LOCAL_HOSTS.include?(normalized) ||
+            normalized.start_with?("/") ||
+            normalized.match?(/\A127\.\d{1,3}\.\d{1,3}\.\d{1,3}\z/)
         end
 
-        def effective_port(port, shared_port)
-          return shared_port if port.nil? || port.to_s.empty?
+        def effective_port(port, env_port, shared_port)
+          return port.to_i unless port.nil? || port.to_s.empty?
+          return env_port.to_i unless env_port.nil? || env_port.to_s.empty?
 
-          port.to_i
+          shared_port
         end
 
         def normalize_config(configuration, resolver:)
@@ -127,13 +146,34 @@ module Yardwork
         end
 
         def resolve_hash_config(configuration, resolver)
-          has_url = configuration.key?(:url) || configuration.key?("url")
-          return configuration unless resolver && has_url
+          raw_url = configuration[:url] || configuration["url"]
+          return configuration unless raw_url
 
-          resolved = resolver.call(configuration)
-          resolved.respond_to?(:configuration_hash) ? resolved.configuration_hash : configuration
+          if resolver
+            resolved = resolver.call(configuration)
+            return resolved.configuration_hash if resolved.respond_to?(:configuration_hash)
+          end
+
+          parse_url_config(raw_url).merge(configuration)
         rescue StandardError
-          configuration
+          parse_url_config(raw_url).merge(configuration)
+        end
+
+        def parse_url_config(url_string)
+          uri = URI.parse(url_string.to_s)
+          return {} unless uri.scheme
+
+          adapter = uri.scheme == "postgres" ? "postgresql" : uri.scheme
+          query = URI.decode_www_form(uri.query.to_s).to_h
+          parsed = { adapter: adapter }
+          parsed[:host] = query["host"] || uri.host
+          parsed[:hostaddr] = query["hostaddr"] if query["hostaddr"]
+          parsed[:port] = (query["port"] || uri.port).to_i if query["port"] || uri.port
+          db = uri.path.to_s.delete_prefix("/")
+          parsed[:database] = db unless db.empty?
+          parsed
+        rescue URI::InvalidURIError
+          {}
         end
 
         def symbolize_hash(hash)
@@ -144,7 +184,7 @@ module Yardwork
 
         def build_message(action, config, shared_port)
           db = config[:database] || "(unknown)"
-          port = effective_port(config[:port], shared_port)
+          port = effective_port(config[:port], ENV.fetch("PGPORT", nil), shared_port)
           <<~MSG.strip
             [yardwork] Refused to #{action} PostgreSQL database '#{db}' on shared local server (port #{port}).
             Provision an isolated worktree cluster with `bin/worktree up`.

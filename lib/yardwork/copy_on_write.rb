@@ -26,6 +26,12 @@ module Yardwork
     def clone(src, dest, forced_strategy: nil)
       raise ArgumentError, "Source path does not exist: #{src}" unless File.exist?(src)
 
+      canonical_src = GitRepo.canonical(src)
+      canonical_dest = GitRepo.canonical(dest)
+      if canonical_dest == canonical_src || canonical_dest.start_with?("#{canonical_src}/")
+        raise ArgumentError, "Destination path cannot be inside source path: #{dest}"
+      end
+
       FileUtils.mkdir_p(File.dirname(dest))
       chosen = forced_strategy || strategy
 
@@ -86,8 +92,8 @@ module Yardwork
     def clone_via_syscall(src, dest)
       fn = clonefile_function
       return nil unless fn
-      return nil if File.exist?(dest) || File.symlink?(dest)
 
+      FileUtils.rm_rf(dest)
       result = fn.call(src, dest, 0)
       result.zero? ? :apfs_clonefile : nil
     rescue StandardError
@@ -108,7 +114,8 @@ module Yardwork
 
     def clone_via_linux_reflink(src, dest)
       FileUtils.rm_rf(dest)
-      _out, _err, status = Open3.capture3("cp", "--reflink=auto", "-a", src, dest)
+      # Use --reflink=always so ext4/tmpfs falls back to :copy instead of falsely reporting CoW.
+      _out, _err, status = Open3.capture3("cp", "--reflink=always", "-a", src, dest)
       return :linux_reflink if status.success?
 
       FileUtils.rm_rf(dest)

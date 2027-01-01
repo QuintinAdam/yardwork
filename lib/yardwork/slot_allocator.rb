@@ -25,31 +25,11 @@ module Yardwork
 
     def with_lock
       acquired = false
-      prev_int = nil
-      prev_term = nil
-
       acquire_lock!
       acquired = true
-
-      cleanup = proc do
-        FileUtils.rm_rf(lock_path) if acquired
-        acquired = false
-      end
-
-      prev_int = Signal.trap("INT") do
-        cleanup.call
-        raise Interrupt
-      end
-      prev_term = Signal.trap("TERM") do
-        cleanup.call
-        raise SignalException, "TERM"
-      end
-
       yield
     ensure
-      Signal.trap("INT", prev_int) if prev_int
-      Signal.trap("TERM", prev_term) if prev_term
-      FileUtils.rm_rf(lock_path) if acquired
+      release_lock! if acquired
     end
 
     def allocate_for_current
@@ -75,6 +55,9 @@ module Yardwork
 
     def stale_lock?
       return false unless File.directory?(lock_path)
+
+      pid = read_lock_pid
+      return true if pid && !pid_alive?(pid)
 
       (Time.now - File.mtime(lock_path)) > STALE_LOCK_SECONDS
     rescue Errno::ENOENT
@@ -118,14 +101,57 @@ module Yardwork
     def acquire_lock!
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @timeout
       loop do
-        Dir.mkdir(lock_path)
-        File.write(File.join(lock_path, "pid"), "#{Process.pid}\n")
-        return
-      rescue Errno::EEXIST
-        raise ResourceError, "Timed out waiting for port allocation lock at #{lock_path}." if expired?(deadline)
+        created = false
+        begin
+          Dir.mkdir(lock_path)
+          created = true
+          File.write(File.join(lock_path, "pid"), "#{Process.pid}\n")
+          return
+        rescue Errno::EEXIST
+          if stale_lock?
+            clear_stale_lock!
+            next
+          end
+          if expired?(deadline)
+            raise ResourceError,
+                  "Timed out waiting for port allocation lock at #{lock_path}. " \
+                  "Run `yardwork prune` to clear stale locks."
+          end
 
-        sleep(0.05)
+          sleep(0.05)
+        rescue StandardError
+          release_lock! if created
+          raise
+        end
       end
+    end
+
+    def release_lock!
+      FileUtils.rm_rf(lock_path)
+    end
+
+    def read_lock_pid
+      pid_file = File.join(lock_path, "pid")
+      return nil unless File.file?(pid_file)
+
+      raw = File.read(pid_file).strip
+      return nil unless raw.match?(/\A\d+\z/)
+
+      value = raw.to_i
+      value.positive? ? value : nil
+    rescue Errno::ENOENT
+      nil
+    end
+
+    def pid_alive?(pid)
+      return false unless pid&.positive?
+
+      Process.kill(0, pid)
+      true
+    rescue Errno::ESRCH
+      false
+    rescue Errno::EPERM
+      true
     end
 
     def expired?(deadline)
@@ -165,8 +191,35 @@ module Yardwork
 
     def ports_conflict?(ports, ignore_root:, claimed:)
       all_ports_for(ports).any? do |port|
-        claimed.include?(port) || port_listening?(port, ignore_root: ignore_root)
+        claimed.include?(port) || port_listening_for_other?(port, ports, ignore_root: ignore_root)
       end
+    end
+
+    def port_listening_for_other?(port, ports, ignore_root:)
+      pids = listening_pids(port)
+      if pids.nil? || pids == [-1]
+        return false if ignore_root && worktree_owns_listening_port?(ignore_root, port, ports)
+
+        tcp_port_open?(port)
+      elsif pids.empty?
+        false
+      elsif ignore_root
+        pids.any? { |pid| !pid_in_worktree?(pid, ignore_root) }
+      else
+        true
+      end
+    end
+
+    def worktree_owns_listening_port?(worktree_root, port, ports)
+      if port == ports[:postgres]
+        data_dir = File.join(worktree_root, ".worktree", "pg")
+        return Adapters::Postgres.read_postmaster_port(data_dir) == port
+      end
+      if ports[:redis] && port == ports[:redis]
+        state_dir = File.join(worktree_root, ".worktree", "redis")
+        return Adapters::Redis.new(state_dir: state_dir, port: port, toolchain: @toolchain).running?
+      end
+      false
     end
 
     def all_ports_for(ports)

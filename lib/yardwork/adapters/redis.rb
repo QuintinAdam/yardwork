@@ -53,7 +53,7 @@ module Yardwork
 
       def stop!
         p = pid
-        return false unless p && process_alive?(p)
+        return false unless p && process_alive?(p) && redis_process?(p)
 
         Process.kill("TERM", p)
         wait_for_exit(p, timeout: 5)
@@ -70,7 +70,7 @@ module Yardwork
 
       def running?
         p = pid
-        return false unless p
+        return false unless p&.positive?
 
         process_alive?(p)
       end
@@ -81,17 +81,21 @@ module Yardwork
         socket = Socket.tcp("127.0.0.1", @port, connect_timeout: 0.2)
         socket.write("PING\r\n")
         response = socket.readpartial(64)
-        socket.close
         response.include?("+PONG")
       rescue StandardError
         false
+      ensure
+        socket&.close
       end
 
       def pid
         return nil unless File.file?(pid_file)
 
         raw = File.read(pid_file).strip
-        raw.match?(/\A\d+\z/) ? raw.to_i : nil
+        return nil unless raw.match?(/\A\d+\z/)
+
+        value = raw.to_i
+        value.positive? ? value : nil
       rescue Errno::ENOENT
         nil
       end
@@ -123,12 +127,39 @@ module Yardwork
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
         until ready?
           if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-            raise Error,
-                  "Redis on port #{@port} failed to become ready."
+            tail = tail_log
+            suffix = tail.empty? ? "" : "\n#{tail}"
+            raise Error, "Redis on port #{@port} failed to become ready.#{suffix}"
           end
 
           sleep(0.05)
         end
+      end
+
+      def tail_log(max_lines: 20)
+        return "" unless File.file?(log_file)
+
+        File.readlines(log_file).last(max_lines).join.strip
+      rescue Errno::ENOENT, Errno::EACCES
+        ""
+      end
+
+      def redis_process?(target_pid)
+        comm = process_comm(target_pid)
+        return true if comm.nil? || comm.empty?
+
+        comm.downcase.include?("redis")
+      end
+
+      def process_comm(target_pid)
+        if ProcessManager.linux?
+          path = "/proc/#{target_pid}/comm"
+          return File.read(path).strip if File.file?(path)
+        end
+        out, _err, status = Open3.capture3("ps", "-p", target_pid.to_s, "-o", "comm=")
+        status.success? ? out.strip : nil
+      rescue Errno::ENOENT, Errno::EACCES
+        nil
       end
 
       def wait_for_exit(target_pid, timeout:)

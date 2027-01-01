@@ -9,10 +9,15 @@ module Yardwork
         result = sql.dup
         Array(schemas).each do |schema|
           escaped = Regexp.escape(schema.to_s)
-          result = result.gsub(/^CREATE SCHEMA #{escaped};$/, "CREATE SCHEMA IF NOT EXISTS #{schema};")
+          result = result.gsub(
+            /^CREATE SCHEMA (?:"#{escaped}"|#{escaped})[ \t]*;[ \t]*(?=\r?\n|\z)/,
+            "CREATE SCHEMA IF NOT EXISTS #{schema};"
+          )
         end
 
-        result = result.gsub(/^SET search_path TO .*;$/, "SET search_path TO #{search_path};") if search_path
+        if search_path
+          result = result.gsub(/^SET search_path TO .*[ \t]*;[ \t]*(?=\r?\n|\z)/, "SET search_path TO #{search_path};")
+        end
 
         result
       end
