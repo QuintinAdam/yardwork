@@ -1,0 +1,11 @@
+.worktree/
+.bundle/
+vendor/bundle/
+pkg/
+tmp/
+log/
+*.gem
+.DS_Store
+__pycache__/
+*.pyc
+coverage/

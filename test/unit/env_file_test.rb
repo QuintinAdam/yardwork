@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+require_relative "../test_helper"
+
+# rubocop:disable-next Minitest/MultipleAssertions
+class EnvFileTest < Minitest::Test
+  def test_round_trip_and_never_writes_database_url
+    Dir.mktmpdir("yardwork-env-") do |dir|
+      path = File.join(dir, ".worktree", "env")
+      env_file = Yardwork::EnvFile.new(path)
+      env_file.write(
+        "WORKTREE_SLOT" => "2",
+        "DATABASE_URL" => "postgres://should-never-be-written",
+        "DEV_DATABASE_URL" => "postgres://127.0.0.1:54402/app_dev",
+        "SPECIAL" => 'a "quoted" $value'
+      )
+
+      raw = File.read(path)
+
+      refute_includes raw, "DATABASE_URL=\"postgres://should-never"
+
+      parsed = env_file.read
+
+      assert_equal "2", parsed["WORKTREE_SLOT"]
+      assert_nil parsed["DATABASE_URL"]
+      assert_equal 'a "quoted" $value', parsed["SPECIAL"]
+    end
+  end
+
+  def test_build_linked_and_main_env_and_formats
+    with_temp_git_repo do |dir|
+      cfg = Yardwork::Config.load(dir)
+      linked = Yardwork::EnvFile.build_linked_env(
+        config: cfg,
+        slot: 1,
+        ports: { rails: 4001, postgres: 54_401, redis: 6401, custom: { vite: 3101 } }
+      )
+
+      assert_equal "1", linked["WORKTREE_SLOT"]
+      assert_equal "4001", linked["PORT"]
+      assert_equal "54401", linked["WORKTREE_PG_PORT"]
+      assert_equal "6401", linked["WORKTREE_REDIS_PORT"]
+      assert_equal "3101", linked["WORKTREE_VITE_PORT"]
+      assert_equal "disable", linked["PGGSSENCMODE"]
+      assert_nil linked["DATABASE_URL"]
+
+      main = Yardwork::EnvFile.build_main_env(config: cfg, pg_port: 54_400)
+
+      assert_equal %w[WORKTREE_SLOT WORKTREE_PG_PORT TEST_DATABASE_URL].sort, main.keys.sort
+
+      assert_includes Yardwork::EnvFile.format(main, "sh"), 'export WORKTREE_SLOT="0"'
+      assert_includes Yardwork::EnvFile.format(main, "fish"), 'set -gx WORKTREE_SLOT "0"'
+      assert_equal "0", JSON.parse(Yardwork::EnvFile.format(main, "json"))["WORKTREE_SLOT"]
+    end
+  end
+end

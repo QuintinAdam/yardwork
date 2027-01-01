@@ -1,0 +1,8 @@
+^file://
+^http://127\.0\.0\.1
+^http://localhost
+^https://rubygems\.org/gems/yardwork$
+^https://github\.com/QuintinAdam/yardwork
+^https://quintinadam\.github\.io/yardwork
+^https://api\.securityscorecards\.dev/
+^https://securityscorecards\.dev/
