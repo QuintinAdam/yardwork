@@ -1,0 +1,13 @@
+---
+description: Use Yardwork for isolated Git worktree PostgreSQL/Redis provisioning, migrations, tests, and safe teardown.
+alwaysApply: false
+---
+
+# Yardwork Rules
+
+- Before booting servers or running tests in a linked worktree, run `bin/worktree up` (or `.claude/skills/yardwork/scripts/ensure-worktree-ready.sh`). If exit code `2` is returned, run `bin/worktree golden` first.
+- Use `bin/worktree exec --lock -- bundle exec rails test <path>` when running concurrent agents in the same worktree.
+- Use `bin/worktree migrate` to apply migrations and `bin/worktree dump` to regenerate schema from a scratch DB.
+- Never run `dropdb` or `psql -c "DROP DATABASE ..."` against shared port `5432` without `ALLOW_SHARED_DB_DROP=1`.
+- Always tear down worktrees with `bin/worktree down --remove`. Never `rm -rf`, `mv`, or `trash` a worktree directory or `.worktree/pg`.
+- Never run `ps aux`, `ps -ef`, `pgrep -fl`, bare `env`/`printenv`/`export -p`, or inspect `/proc/*/environ`.
