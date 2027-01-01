@@ -1,0 +1,49 @@
+# Yardwork configuration — see https://github.com/QuintinAdam/yardwork
+# Personal overrides can be placed in gitignored .worktree/local.yml.
+app_name: <%= app_name %>
+base_branch: main
+schema_format: <%= schema_format %>
+preserve_schema_on_migrate: <%= preserve_schema_on_migrate? %>
+
+ports:
+  rails: 4000
+  postgres: 54400
+  redis: 6400
+  custom: {}
+
+postgres:
+  bin_dir: <%= pg_bin_dir.inspect %>
+  shared_port: 5432
+  golden_dir: auto
+  dev_database: <%= app_name %>_development
+  test_database: <%= app_name %>_test
+  permanent_shared_databases:
+    - <%= app_name %>_development
+    - <%= app_name %>_test
+  main_checkout_test_cluster: true
+  config:
+    max_connections: 60
+    shared_buffers: 128MB
+    max_wal_size: 4GB
+    max_locks_per_transaction: <%= max_locks_per_transaction %>
+
+redis:
+  enabled: <%= redis_enabled %>
+
+guards:
+  require_isolation_in_worktrees: true
+  block_shared_db_drop: true
+  allow_main_test_purge: true
+  clean_structure_sql: false
+
+env:
+  defaults: {}
+  overrides:
+    PGGSSENCMODE: "disable"
+  switches: {}
+
+copy_files: []
+
+hooks:
+  after_up: []
+  before_down: []
