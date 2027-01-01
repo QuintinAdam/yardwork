@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://rubygems.org/gems/yardwork"><img alt="RubyGems" src="https://img.shields.io/gem/v/yardwork?style=flat-square&color=10b981"></a>
   <a href="https://github.com/QuintinAdam/yardwork/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/QuintinAdam/yardwork/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/QuintinAdam/yardwork/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/QuintinAdam/yardwork/actions/workflows/codeql.yml/badge.svg"></a>
   <a href="https://securityscorecards.dev/viewer/?uri=github.com/QuintinAdam/yardwork"><img alt="OpenSSF Scorecard" src="https://api.securityscorecards.dev/projects/github.com/QuintinAdam/yardwork/badge"></a>

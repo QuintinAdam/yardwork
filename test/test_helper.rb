@@ -13,16 +13,19 @@ require "yardwork"
 
 module YardworkTestHelpers
   def with_temp_git_repo(branch: "main")
-    Dir.mktmpdir("yardwork-test-") do |raw_dir|
-      dir = File.realpath(raw_dir)
-      run_git!(dir, "init", "-b", branch)
-      run_git!(dir, "config", "user.email", "test@example.com")
-      run_git!(dir, "config", "user.name", "Yardwork Test")
-      File.write(File.join(dir, "README.md"), "# Test repo\n")
-      run_git!(dir, "add", "README.md")
-      run_git!(dir, "commit", "-m", "Initial commit")
-      yield dir
-    end
+    raw_dir = Dir.mktmpdir("yardwork-test-")
+    dir = File.realpath(raw_dir)
+    run_git!(dir, "init", "-b", branch)
+    run_git!(dir, "config", "user.email", "test@example.com")
+    run_git!(dir, "config", "user.name", "Yardwork Test")
+    run_git!(dir, "config", "gc.auto", "0")
+    run_git!(dir, "config", "maintenance.auto", "false")
+    File.write(File.join(dir, "README.md"), "# Test repo\n")
+    run_git!(dir, "add", "README.md")
+    run_git!(dir, "commit", "-m", "Initial commit")
+    yield dir
+  ensure
+    FileUtils.rm_rf(raw_dir) if raw_dir
   end
 
   def with_env(overrides)

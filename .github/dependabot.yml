@@ -8,6 +8,9 @@ updates:
       time: "06:00"
       timezone: "UTC"
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "minitest"
+        versions: [">= 6.0"]
     groups:
       development-dependencies:
         patterns:

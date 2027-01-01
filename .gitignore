@@ -1,6 +1,7 @@
 .worktree/
 .bundle/
 vendor/bundle/
+Gemfile.lock
 pkg/
 tmp/
 log/
@@ -9,3 +10,4 @@ log/
 __pycache__/
 *.pyc
 coverage/
+!test/dummy_apps/**/structure.sql
