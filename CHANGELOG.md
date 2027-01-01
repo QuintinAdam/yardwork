@@ -5,6 +5,48 @@ All notable changes to **Yardwork** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2027-01-02
+
+### Fixed
+
+- **Scratch-DB isolation & `DATABASE_URL` precedence:** `SchemaDumper` now points `DATABASE_URL`,
+  `DEV_DATABASE_URL`, and `TEST_DATABASE_URL` at the scratch DB (with ≤63-byte unique names),
+  `WorktreeEnv` skips `DEV_DATABASE_URL`/`TEST_DATABASE_URL` when explicit `DATABASE_URL` is set,
+  and `GoldenCluster#rails_db_env` / `CLI::Commands::Base#run_rails_migrate!` clear caller
+  `DATABASE_URL` so `up`, `new`, `migrate`, and `golden-migrate` always target the isolated cluster.
+- **Process isolation in `prune` & `down`:** `ProcessManager` now restricts orphan detection to
+  deleted `.worktree/(pg|redis)` paths (never killing standalone sibling repos with `.git`
+  directories), and plain `yardwork down` leaves peer editors, shells, and agents running (CWD
+  termination runs only on `--remove` after `live_agents_in` passes).
+- **Locking & port ownership:** `SlotAllocator` removed trap-unsafe signal handlers, added dead-PID
+  stale-lock recovery with atomic rename and owner-checked release, and verifies live Postgres/Redis
+  ownership when `lsof`/`ss` are unavailable.
+- **Golden cluster, adapters, CoW & env handling:** Added golden operation locking and
+  `Interrupt`/clone cleanup, preserved `initdb` defaults while locking loopback/port, added log
+  tailing on startup failure, switched Linux CoW to `cp --reflink=always` with overlap protection,
+  expanded `$VAR` in `.worktree/env` (mode `0600`), fixed standalone `init` missing `require "yaml"`,
+  and fixed `ensure-worktree-ready.sh` to read `WORKTREE_PG_PORT`.
+- **Generator, `doctor`, `toolchain` & CLI:** `InstallGenerator` defaults `bin_dir: auto`, prints
+  fallback `database.yml` URLs, and supports `--with-hooks`; `doctor` checks all 9 PostgreSQL
+  binaries and golden `PG_VERSION` drift; `toolchain` prefers complete `PATH` PG installs; and CLI
+  commands handle `--help` cleanly.
+
+### Security
+
+- **`SharedDatabaseGuard` hardening:** Added `URI.parse` fallback for unresolved `:url` hashes,
+  libpq `hostaddr` precedence, `PGPORT` support, and `127.0.0.0/8` / `0.0.0.0` coverage.
+- **`yardwork_safety_hook.py` bypass fixes:** Closed IPv6 `[::1]`, `--dbname=`, libpq conninfo,
+  `PGHOSTADDR`, `psql` pipe/heredoc/`-f`/comment, `env -S`, `sudo`/`nice` flag, `ps -eo`/`-a -x`,
+  `perl`/`awk`, `.worktree/env|redis`, `mv` destination, `find -delete`, and `shutil.rmtree`
+  bypasses while fixing quoted-backtick, `awk` filename, and `find -prune` false positives.
+
+### Changed
+
+- **Docs, CI & tests:** Reordered `README.md` Quick Start (`config/database.yml` before
+  `bin/worktree new`), fixed relative `.md` links in `docs/wiki/` (stripped on GitHub Wiki sync),
+  synced `actions/checkout@v7` in CI templates, and expanded unit, Rails, and safety-hook test
+  coverage to 103 runs (1,249 assertions).
+
 ## [0.1.1] - 2027-01-02
 
 ### Fixed
