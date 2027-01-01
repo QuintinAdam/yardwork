@@ -520,7 +520,7 @@
       <div class="pill-row">
         <span class="pill emerald">Ruby &gt;= 3.2 · 0 Runtime Deps</span>
         <span class="pill gold">APFS clonefile &amp; Linux reflink</span>
-        <span class="pill cyan">MIT License · v0.1.0</span>
+        <span class="pill cyan">MIT License · v0.1.1</span>
       </div>
       <h1>Isolated PostgreSQL &amp; Redis for <span>Parallel Git Worktrees</span></h1>
       <p class="lead">
@@ -876,17 +876,21 @@ bin/worktree exec --lock -- bundle exec rails test test/models/user_test.rb</cod
         hintCustom.textContent = "WORKTREE_FAKE_LLM_PORT=" + cPort;
 
         var lines = [
-          "WORKTREE_SLOT=" + slot,
-          "PORT=" + rPort,
-          "WORKTREE_PG_PORT=" + pPort
+          "WORKTREE_SLOT=" + slot
         ];
+        if (slot > 0) {
+          lines.push("PORT=" + rPort);
+        }
+        lines.push("WORKTREE_PG_PORT=" + pPort);
         if (slot > 0) {
           lines.push("DEV_DATABASE_URL=postgres://127.0.0.1:" + pPort + "/" + app + "_development");
         }
         lines.push("TEST_DATABASE_URL=postgres://127.0.0.1:" + pPort + "/" + app + "_test");
-        lines.push("WORKTREE_REDIS_PORT=" + rdPort);
-        lines.push("REDIS_URL=redis://127.0.0.1:" + rdPort + "/0");
-        lines.push("WORKTREE_FAKE_LLM_PORT=" + cPort);
+        if (slot > 0) {
+          lines.push("WORKTREE_REDIS_PORT=" + rdPort);
+          lines.push("REDIS_URL=redis://127.0.0.1:" + rdPort + "/0");
+          lines.push("WORKTREE_FAKE_LLM_PORT=" + cPort);
+        }
         lines.push("PGGSSENCMODE=disable");
         outEnv.textContent = lines.join("\n");
       }

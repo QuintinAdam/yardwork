@@ -10,28 +10,28 @@ default: &default
 development:
   primary:
     <<: *default
-    url: <%= ENV["DEV_DATABASE_URL"] || ENV["DATABASE_URL"] %>
+    url: <%= ENV["DATABASE_URL"] || ENV["DEV_DATABASE_URL"] %>
     database: my_app_development
   # Optional: point Solid Queue / Solid Cache / Solid Cable at the same isolated
   # worktree database URL (or supply dedicated *_DATABASE_URL overrides).
   cache:
     <<: *default
-    url: <%= ENV["CACHE_DATABASE_URL"] || ENV["DEV_DATABASE_URL"] || ENV["DATABASE_URL"] %>
+    url: <%= ENV["DATABASE_URL"] || ENV["CACHE_DATABASE_URL"] || ENV["DEV_DATABASE_URL"] %>
     database: my_app_development
     migrations_paths: db/cache_migrate
   queue:
     <<: *default
-    url: <%= ENV["QUEUE_DATABASE_URL"] || ENV["DEV_DATABASE_URL"] || ENV["DATABASE_URL"] %>
+    url: <%= ENV["DATABASE_URL"] || ENV["QUEUE_DATABASE_URL"] || ENV["DEV_DATABASE_URL"] %>
     database: my_app_development
     migrations_paths: db/queue_migrate
   cable:
     <<: *default
-    url: <%= ENV["CABLE_DATABASE_URL"] || ENV["DEV_DATABASE_URL"] || ENV["DATABASE_URL"] %>
+    url: <%= ENV["DATABASE_URL"] || ENV["CABLE_DATABASE_URL"] || ENV["DEV_DATABASE_URL"] %>
     database: my_app_development
     migrations_paths: db/cable_migrate
 
 test:
   primary:
     <<: *default
-    url: <%= ENV["TEST_DATABASE_URL"] || ENV["DATABASE_URL"] %>
+    url: <%= ENV["DATABASE_URL"] || ENV["TEST_DATABASE_URL"] %>
     database: my_app_test

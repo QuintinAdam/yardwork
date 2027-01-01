@@ -13,19 +13,20 @@ agent workflows.
 
 ## Pages
 
-- **[Getting Started (Rails)](Getting-Started-Rails)** — Install the gem, run
+- **[Getting Started (Rails)](Getting-Started-Rails.md)** — Install the gem, run
   `bin/rails g yardwork:install`, wire `config/database.yml`, build the golden cluster, and launch
   your first parallel worktree in two minutes.
-- **[How CoW Isolation Works](How-CoW-Isolation-Works)** — APFS `clonefile(2)` vs. Linux
-  `cp --reflink=auto`, the stopped golden cluster lifecycle, `golden-migrate`, atomic slot
-  allocation, `File.realpath` canonicalization, and CWD-scoped safe teardown.
-- **[Parallel AI Agents Guide](Parallel-AI-Agents-Guide)** — Installing `SKILL.md` and
+- **[How CoW Isolation Works](How-CoW-Isolation-Works.md)** — APFS `clonefile(2)` vs. Linux
+  `cp --reflink=always` (falling back to `:copy` when unsupported), the stopped golden cluster
+  lifecycle, `golden-migrate`, atomic slot allocation, `File.realpath` canonicalization, and
+  CWD-scoped safe teardown.
+- **[Parallel AI Agents Guide](Parallel-AI-Agents-Guide.md)** — Installing `SKILL.md` and
   `yardwork_safety_hook.py` for Claude Code, Antigravity, Codex, and Cursor; `exec --lock`
   serialization; preflight scripts; and process/environment hygiene rules.
-- **[Configuration and Custom Services](Configuration-and-Custom-Services)** — Complete reference
+- **[Configuration and Custom Services](Configuration-and-Custom-Services.md)** — Complete reference
   for `config/worktree.yml`, gitignored `.worktree/local.yml`, `ports.custom`, `env.defaults` /
   `overrides` / `switches`, `copy_files`, `hooks`, and the `Yardwork::Adapters::Base` contract.
-- **[Troubleshooting and FAQ](Troubleshooting-and-FAQ)** — Fixing exit codes (`1`, `2`, `3`, `4`,
+- **[Troubleshooting and FAQ](Troubleshooting-and-FAQ.md)** — Fixing exit codes (`1`, `2`, `3`, `4`,
   `64`), macOS `kern.sysv.shmmni` exhaustion, stale locks, missing `lsof`/`pg_isready`, `structure.sql`
   diffs, and common workflow questions.
 
@@ -37,8 +38,8 @@ agent workflows.
 | --- | --- |
 | Minimum Ruby | `>= 3.2` |
 | Runtime gem dependencies | `0` (stdlib only) |
-| Supported databases | PostgreSQL `16`, `17`, `18` (first-class) + Redis (optional) |
-| CoW strategies | macOS APFS `clonefile(2)` / `/bin/cp -c -R`, Linux Btrfs/XFS `cp --reflink=auto -a` |
+| Supported databases | PostgreSQL `14`–`18` (first-class) + Redis (optional) |
+| CoW strategies | macOS APFS `clonefile(2)` / `/bin/cp -c -R`, Linux Btrfs/XFS `cp --reflink=always -a` |
 | Default port scheme | Rails `4000+N`, PostgreSQL `54400+N`, Redis `6400+N`, custom `base+N` |
 | Protected shared port | PostgreSQL `5432` (`SharedDatabaseGuard` + `yardwork_safety_hook.py`) |
 | License | MIT |

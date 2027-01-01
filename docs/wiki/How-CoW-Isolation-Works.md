@@ -67,7 +67,7 @@ branch whose migrations differ from the base ref.
 
 | Checkout | Slot | Rails (`PORT`) | PostgreSQL | Redis | Custom (`ports.custom`) |
 | --- | --- | --- | --- | --- | --- |
-| Main checkout | `0` | `4000` | `54400` (optional test-only) | `6400` | `base + 0` |
+| Main checkout | `0` | shared | `54400` (optional test-only) | shared | — |
 | Linked worktree | `1..N` | `4000+N` | `54400+N` | `6400+N` | `base + N` |
 
 Slot allocation acquires an atomic `Dir.mkdir` lock at `<git-common-dir>/yardwork-ports.lock` and

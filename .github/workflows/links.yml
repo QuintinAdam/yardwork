@@ -35,5 +35,5 @@ jobs:
             --no-progress
             --exclude-all-private
             --accept 200,429
-            ./README.md ./CONTRIBUTING.md ./SECURITY.md ./CODE_OF_CONDUCT.md ./CHANGELOG.md ./docs/guide/index.html ./docs/wiki ./docs/ROADMAP.md ./docs/ARCHITECTURE.md
+            ./README.md ./CONTRIBUTING.md ./SECURITY.md ./CODE_OF_CONDUCT.md ./CHANGELOG.md ./docs/guide/index.html ./docs/wiki ./docs/ROADMAP.md ./docs/ARCHITECTURE.md ./docs/PLAN.md ./templates ./skills/yardwork/SKILL.md
           fail: true

@@ -56,7 +56,7 @@ test:
 ```
 
 If you use **Rails 8 Solid Stack** (`Solid Queue`, `Solid Cache`, `Solid Cable`), point their
-`database` entries to `DEV_DATABASE_URL` / `TEST_DATABASE_URL` as well — see the
+`url` entries to `DEV_DATABASE_URL` / `TEST_DATABASE_URL` as well — see the
 [`rails8-solid-stack` template](https://github.com/QuintinAdam/yardwork/tree/main/templates/rails8-solid-stack).
 
 If you use **Redis / Sidekiq**, read `ENV.fetch("REDIS_URL", "redis://127.0.0.1:6379/0")` — see the
@@ -149,6 +149,6 @@ yardwork env --format json              # scripts / editors
 
 ## Next Steps
 
-- Learn the internals in [How CoW Isolation Works](How-CoW-Isolation-Works).
-- Set up AI coding agents in [Parallel AI Agents Guide](Parallel-AI-Agents-Guide).
-- Tune ports, custom services, and hooks in [Configuration and Custom Services](Configuration-and-Custom-Services).
+- Learn the internals in [How CoW Isolation Works](How-CoW-Isolation-Works.md).
+- Set up AI coding agents in [Parallel AI Agents Guide](Parallel-AI-Agents-Guide.md).
+- Tune ports, custom services, and hooks in [Configuration and Custom Services](Configuration-and-Custom-Services.md).

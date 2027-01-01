@@ -1,11 +1,11 @@
 ### Yardwork Wiki
 
-- [Home](Home)
-- [Getting Started (Rails)](Getting-Started-Rails)
-- [How CoW Isolation Works](How-CoW-Isolation-Works)
-- [Parallel AI Agents Guide](Parallel-AI-Agents-Guide)
-- [Configuration & Custom Services](Configuration-and-Custom-Services)
-- [Troubleshooting & FAQ](Troubleshooting-and-FAQ)
+- [Home](Home.md)
+- [Getting Started (Rails)](Getting-Started-Rails.md)
+- [How CoW Isolation Works](How-CoW-Isolation-Works.md)
+- [Parallel AI Agents Guide](Parallel-AI-Agents-Guide.md)
+- [Configuration & Custom Services](Configuration-and-Custom-Services.md)
+- [Troubleshooting & FAQ](Troubleshooting-and-FAQ.md)
 
 ---
 

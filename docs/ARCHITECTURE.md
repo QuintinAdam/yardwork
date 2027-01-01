@@ -89,9 +89,9 @@ yardwork/
 | `list [--json]` | Lists every worktree's branch, slot, services, golden timestamp, FD/SHM & orphan count. |
 | `exec [--lock] -- <cmd...>` | Runs command with `.worktree/env` (optional `File#flock` serialization). |
 | `env [--format sh\|fish\|json]` | Prints shell-eval-safe exports for the current worktree. |
-| `prune` | Stops orphaned PG/Redis/browser processes, clears stale locks (>2m), lists scratch DBs on 5432. |
-| `down [--remove [--force]]` | Runs `before_down`, stops CWD-scoped processes, drops private DBs, stops PG, removes `.worktree/`, optionally removes git worktree. |
-| `install-skill [--agent ...] [--with-hooks]` | Installs bundled AI agent skill & optional safety hooks. |
+| `prune` | Stops orphaned PG/Redis processes, clears stale locks (dead PID or >2m), lists scratch DBs on 5432. |
+| `down [--remove [--force]]` | Runs `before_down`, drops private DBs, stops PG & Redis, removes `.worktree/`, and on `--remove` stops non-agent CWD processes and removes git worktree. |
+| `install-skill [--agent ...] [--with-hooks] [--force]` | Installs bundled AI agent skill & optional safety hooks. |
 
 ## 4. Exit Codes
 

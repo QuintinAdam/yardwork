@@ -132,21 +132,26 @@ Yardwork fixes all four with a single pure-stdlib Ruby tool:
 bundle add yardwork --group development,test
 bin/rails g yardwork:install
 
-# 2. Build the stopped golden cluster once from your main checkout
+# 2. Wire config/database.yml (explicit DATABASE_URL wins; falls back on main checkout)
+#    development:
+#      url: <%= ENV["DATABASE_URL"] || ENV.fetch("DEV_DATABASE_URL", "postgres://127.0.0.1:5432/my_app_development") %>
+#    test:
+#      url: <%= ENV["DATABASE_URL"] || ENV.fetch("TEST_DATABASE_URL", "postgres://127.0.0.1:5432/my_app_test") %>
+
+# 3. Build the stopped golden cluster once from your main checkout
 #    (read-only pg_dump from local shared DB, or pass --from-schema)
 bin/worktree golden
 
-# 3. Create a sibling worktree, allocate a slot, clone PG, start Redis & migrate
+# 4. Create a sibling worktree, allocate a slot, clone PG, start Redis & migrate
 bin/worktree new feat/billing
 
-# 4. Run commands inside the isolated worktree environment
+# 5. Run commands inside the isolated worktree environment
 cd ../my_app-feat-billing
 bin/worktree exec -- bundle exec rails test test/models/invoice_test.rb
 ```
 
-Point `config/database.yml` at `ENV["DEV_DATABASE_URL"]` and `ENV["TEST_DATABASE_URL"]` (keeping
-`DATABASE_URL` free as an explicit override). Then run `bin/worktree doctor` to verify both
-`config/boot.rb` and `config/database.yml` wiring. Full walkthrough:
+Run `bin/worktree doctor` after wiring `config/database.yml` to verify both
+`config/boot.rb` and `config/database.yml`. Full walkthrough:
 **[Getting Started (Rails)](docs/wiki/Getting-Started-Rails.md)**.
 
 ### Drop-In Prompt for AI Coding Agents
@@ -157,7 +162,7 @@ Paste this prompt:
 ```text
 Add Yardwork (https://github.com/QuintinAdam/yardwork) to this Rails app in
 development/test: run `bundle add yardwork --group development,test`,
-`bin/rails g yardwork:install --with-skill --agent all`, wire
+`bin/rails g yardwork:install --with-skill --with-hooks --agent all`, wire
 DEV_DATABASE_URL / TEST_DATABASE_URL in config/database.yml, then verify with
 `bin/worktree doctor` and `bin/worktree golden --from-schema`.
 ```
@@ -195,9 +200,9 @@ yardwork env --format json           # scripts / editors
 | `list [--json]` | Lists every worktree's branch, slot, services, golden timestamp, FD/SHM & orphan count. |
 | `exec [--lock] -- <cmd...>` | Runs a command with `.worktree/env` loaded (optional per-worktree `File#flock` serialization). |
 | `env [--format sh\|fish\|json]` | Prints shell-eval-safe exports for the current worktree. |
-| `prune` | Stops orphaned PG/Redis/browser processes, clears stale locks (`>2m`), and lists scratch DBs on `5432`. |
-| `down [--remove [--force]]` | Runs `before_down`, stops CWD-scoped processes, drops private DBs, stops PG, removes `.worktree/`, and optionally removes the Git worktree. |
-| `install-skill [--agent ...] [--with-hooks]` | Installs the bundled AI agent skill & optional safety hooks (`claude`, `codex`, `antigravity`, `cursor`, `all`). |
+| `prune` | Stops orphaned PG/Redis processes, clears stale locks (dead PID or `>2m`), and lists scratch DBs on `5432`. |
+| `down [--remove [--force]]` | Runs `before_down`, drops private DBs, stops PG & Redis, removes `.worktree/`, and on `--remove` stops non-agent CWD processes and removes the Git worktree. |
+| `install-skill [--agent ...] [--with-hooks] [--force]` | Installs the bundled AI agent skill & optional safety hooks (`claude`, `codex`, `antigravity`, `cursor`, `all`). |
 
 ### Exit Codes
 
@@ -270,7 +275,7 @@ Measured on a fresh-install Rails 8.1.2 dogfood app (Apple Silicon macOS, Ruby 4
 | `bin/worktree golden --from-schema` | macOS APFS · PG 18.7 | **1.45s** | 71 MB | Frozen & analyzed base cluster |
 | Two concurrent `bin/worktree new` | macOS APFS · PG 18.7 | **5.47s** total | ~CoW blocks | Atomic slot lock; zero port collisions |
 | Two parallel `bundle exec rails test` (8 workers each) | macOS APFS · PG 18.7 | **2.16s** wall | — | `0.82s` / `0.93s` per suite; verified distinct `inet_server_port()` |
-| `SharedDatabaseGuard` on port `5432` | Rails 8.1.2 | **Instant** | 0 B | Refused `db:drop` (`Yardwork::GuardError`, exit `1`) |
+| `SharedDatabaseGuard` on port `5432` | Rails 8.1.2 | **Instant** | 0 B | Refused `db:drop` (`Yardwork::GuardError`, exit `1` under Rake / exit `3` in CLI) |
 | Clean `down --remove` (2 worktrees) | macOS APFS · PG 18.7 | **10.14s** total | −all state | ~5.07s each; zero orphaned processes or ports |
 
 ---

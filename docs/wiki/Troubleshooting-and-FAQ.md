@@ -30,7 +30,7 @@ Every Yardwork CLI command returns a deterministic exit code:
 
 ---
 
-### `Refused to drop/purge PostgreSQL database on shared local server (port 5432)` (Exit `3`)
+### `Refused to drop/purge PostgreSQL database on shared local server (port 5432)` (Exit `1` in Rake / `3` in CLI)
 
 `SharedDatabaseGuard` intercepted a `drop` or `purge` targeting local port `5432`.
 
@@ -84,8 +84,8 @@ If a process was force-killed with `SIGKILL`, a lock directory or background clu
 yardwork prune
 ```
 
-`prune` stops orphaned CWD-scoped PostgreSQL/Redis/browser processes, clears stale locks older than
-2 minutes, and lists any leftover scratch databases on port `5432`.
+`prune` stops orphaned PostgreSQL/Redis processes, clears stale locks (dead PID or older than
+2 minutes), and lists any leftover scratch databases on port `5432`.
 
 ---
 

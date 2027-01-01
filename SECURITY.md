@@ -14,8 +14,8 @@ Yardwork operates locally on developer and CI machines with three core safety bo
 1. **No secret or command-line leakage:** Yardwork never invokes `ps aux`, `pgrep -fl`, bare `env`,
    `printenv`, `export -p`, or `/proc/*/environ`, and never prints full environments or process
    command lines in CLI output, logs, or agent skills.
-2. **Loopback-only isolated services:** Worktree PostgreSQL and Redis instances bind to local
-   loopback (`127.0.0.1`) and UNIX sockets inside each worktree's `.worktree/` directory.
+2. **Loopback-only isolated services:** Worktree PostgreSQL and Redis instances bind exclusively
+   to local loopback (`127.0.0.1`) with UNIX socket directories disabled.
 3. **Fail-closed database & teardown guards:**
    - `SharedDatabaseGuard` blocks `drop` and `purge` against the local shared PostgreSQL server
      (port `5432`) unless `ALLOW_SHARED_DB_DROP=1` is explicitly set.
