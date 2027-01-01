@@ -5,6 +5,36 @@ All notable changes to **Yardwork** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2027-01-02
+
+### Fixed
+
+- **`GoldenCluster` `schema.rb` loading:** Pass explicit `RAILS_ENV` and `DATABASE_URL` when running
+  `rails db:schema:load`, ensuring `test_database` is populated instead of loading into
+  `dev_database` twice.
+- **Shared-dump resilience:** `yardwork golden` now dumps `dev_database` from port `5432` (raising
+  an actionable `PrerequisiteError` pointing to `yardwork golden --from-schema` on failure) and
+  populates `test_database` from schema instead of requiring `*_test` on the shared server.
+- **Schema preservation on `up`:** Moved `with_preserved_schema` into `CLI::Commands::Base` so both
+  `yardwork up` and `yardwork migrate` leave committed `db/structure.sql` / `db/schema.rb` clean
+  when `preserve_schema_on_migrate: true`.
+
+### Added
+
+- **Rails wiring checks in `yardwork doctor`:** Reports `rails_boot` (`config/boot.rb`) and
+  `database_yml` (`DEV_DATABASE_URL` / `TEST_DATABASE_URL`) status with exact remediation hints.
+- **Unit tests:** Added `test/unit/golden_cluster_test.rb`, `test/unit/doctor_test.rb`, and CLI
+  table formatting coverage in `test/unit/cli_test.rb`.
+
+### Changed
+
+- **Readable `list` & `status` terminal output:** Aligned `SLOT / BRANCH / RAILS / POSTGRES /
+  REDIS / PATH` table with `~`-shortened paths, SysV SHM & CoW summary, full DB/Redis URLs, custom
+  ports, and `.worktree/env` display.
+- **Documentation & discovery:** Added Before vs. After comparison table, Rails 7/8 safety
+  checklist, and drop-in AI coding agent install prompt to `README.md`, plus updated the GitHub
+  repository description.
+
 ## [0.1.0] - 2027-01-01
 
 Initial public release of Yardwork — a zero-runtime-dependency parallel Git worktree manager with
