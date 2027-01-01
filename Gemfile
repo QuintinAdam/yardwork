@@ -6,7 +6,7 @@ gemspec
 
 group :development, :test do
   gem "activerecord", ">= 7.1"
-  gem "minitest", "~> 5.25"
+  gem "minitest", "~> 6.1"
   gem "railties", ">= 7.1"
   gem "rake", "~> 13.2"
   gem "rubocop", "~> 1.75", require: false
