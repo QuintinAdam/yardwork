@@ -1,0 +1,2 @@
+web: bin/rails server -p "${PORT:-4000}" -b 127.0.0.1
+fake_llm: bundle exec ruby script/fake_llm_server.rb --host 127.0.0.1 --port "${WORKTREE_FAKE_LLM_PORT:-4700}"

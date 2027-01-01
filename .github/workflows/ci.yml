@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: RuboCop & syntax checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Ruby 3.3
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      - name: Run RuboCop
+        run: bundle exec rubocop
+
+      - name: Validate shell & Python syntax
+        run: |
+          set -euo pipefail
+          bash -n skills/yardwork/scripts/ensure-worktree-ready.sh
+          python3 -m py_compile skills/yardwork/hooks/yardwork_safety_hook.py
+
+  test:
+    name: Test (${{ matrix.os }} · Ruby ${{ matrix.ruby }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        ruby: ["3.2", "3.3", "3.4"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Ruby ${{ matrix.ruby }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+
+      - name: Install PostgreSQL & Redis (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            postgresql postgresql-client redis-server lsof
+          pg_bin="$(find /usr/lib/postgresql -maxdepth 2 -type d -name bin | sort -V | tail -n 1)"
+          test -n "${pg_bin}"
+          echo "${pg_bin}" >> "${GITHUB_PATH}"
+
+      - name: Install PostgreSQL & Redis (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          set -euo pipefail
+          brew install postgresql@17 redis
+          echo "$(brew --prefix postgresql@17)/bin" >> "${GITHUB_PATH}"
+          echo "$(brew --prefix redis)/bin" >> "${GITHUB_PATH}"
+
+      - name: Configure git identity for worktree tests
+        run: |
+          git config --global user.name "yardwork-ci"
+          git config --global user.email "ci@example.invalid"
+
+      - name: Run unit tests
+        run: bundle exec rake test:unit
+
+      - name: Run Rails integration tests
+        run: bundle exec rake test:rails
+
+      - name: Run real PostgreSQL & Redis integration tests
+        run: bundle exec rake test:integration
+        env:
+          YARDWORK_GOLDEN_HOME: ${{ runner.temp }}/yardwork-golden
+
+      - name: Run CLI doctor smoke check
+        run: bundle exec exe/yardwork doctor --json

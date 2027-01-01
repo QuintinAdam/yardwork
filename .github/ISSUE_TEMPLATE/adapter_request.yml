@@ -1,0 +1,52 @@
+name: Service Adapter Request
+description: Request or claim a new Yardwork::Adapters::Base service adapter (e.g., MySQL, SQLite, Docker Compose).
+title: "[adapter]: "
+labels: ["adapter", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New adapters implement `Yardwork::Adapters::Base` (`name`, `enabled?`, `start!`, `stop!`,
+        `ready?`, `status`, `env`) as documented in `docs/ARCHITECTURE.md`.
+
+  - type: input
+    id: service
+    attributes:
+      label: Service name
+      placeholder: MySQL 8 / MariaDB / SQLite + Litestream / Meilisearch
+    validations:
+      required: true
+
+  - type: input
+    id: default_port
+    attributes:
+      label: Suggested base port
+      description: Default port used for slot offset (`base + slot N`), avoiding standard system ports.
+      placeholder: "53300"
+    validations:
+      required: false
+
+  - type: textarea
+    id: isolation
+    attributes:
+      label: Isolation strategy
+      description: How should each worktree store state, clone data (CoW or init), and stop cleanly without affecting other worktrees or shared services?
+    validations:
+      required: true
+
+  - type: textarea
+    id: env_exports
+    attributes:
+      label: Environment variables to export
+      description: Which keys should be written to `.worktree/env` (never overriding explicit user URLs where unsafe)?
+      placeholder: "MYSQL_URL, WORKTREE_MYSQL_PORT"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: claim
+    attributes:
+      label: Contribution
+      options:
+        - label: I'm interested in implementing this adapter via PR
+        - label: Core implementation can stay Ruby stdlib-only (shelling out only to the service's own CLI binaries)

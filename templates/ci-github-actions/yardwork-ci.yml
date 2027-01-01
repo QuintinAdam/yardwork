@@ -1,0 +1,114 @@
+# Reusable GitHub Actions workflow demonstrating Yardwork in CI with
+# PostgreSQL, Redis, `yardwork doctor`, `yardwork golden --from-schema`, and a
+# parallel worktree smoke check.
+#
+# Usage from a caller workflow (e.g. .github/workflows/ci.yml):
+#
+#   jobs:
+#     yardwork:
+#       uses: ./.github/workflows/yardwork-ci.yml
+#       with:
+#         ruby-version: "3.3"
+#         postgres-version: "17"
+
+name: Yardwork CI
+
+on:
+  workflow_call:
+    inputs:
+      ruby-version:
+        description: Ruby version to install
+        required: false
+        type: string
+        default: "3.3"
+      postgres-version:
+        description: PostgreSQL major version to install
+        required: false
+        type: string
+        default: "17"
+      app-name:
+        description: Application name used for smoke-test worktree directories
+        required: false
+        type: string
+        default: my_app
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  yardwork-smoke:
+    name: Yardwork doctor, golden & parallel worktrees
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      YARDWORK_GOLDEN_HOME: ${{ runner.temp }}/yardwork-golden
+      PG_BIN_DIR: /usr/lib/postgresql/${{ inputs.postgres-version }}/bin
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ inputs.ruby-version }}
+          bundler-cache: true
+
+      - name: Install PostgreSQL and Redis binaries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            "postgresql-${{ inputs.postgres-version }}" \
+            "postgresql-client-${{ inputs.postgres-version }}" \
+            redis-server \
+            lsof
+          echo "${PG_BIN_DIR}" >> "${GITHUB_PATH}"
+
+      - name: Configure git identity for worktree creation
+        run: |
+          git config user.name "yardwork-ci"
+          git config user.email "ci@example.invalid"
+
+      - name: Verify prerequisites with yardwork doctor
+        run: bundle exec yardwork doctor
+
+      - name: Build golden cluster from schema
+        run: bundle exec yardwork golden --from-schema
+
+      - name: Smoke-test parallel worktrees
+        id: smoke
+        run: |
+          set -euo pipefail
+          wt_a="${RUNNER_TEMP}/${{ inputs.app-name }}-wt-a"
+          wt_b="${RUNNER_TEMP}/${{ inputs.app-name }}-wt-b"
+          git worktree add -b ci/smoke-a "${wt_a}" HEAD
+          git worktree add -b ci/smoke-b "${wt_b}" HEAD
+
+          (cd "${wt_a}" && bundle exec yardwork up) &
+          pid_a=$!
+          (cd "${wt_b}" && bundle exec yardwork up) &
+          pid_b=$!
+          wait "${pid_a}" "${pid_b}"
+
+          bundle exec yardwork list --json
+          (cd "${wt_a}" && bundle exec yardwork status --json)
+          (cd "${wt_b}" && bundle exec yardwork status --json)
+          (cd "${wt_a}" && bundle exec yardwork exec --lock -- bundle exec ruby -e 'puts "slot=#{ENV["WORKTREE_SLOT"]}"')
+          (cd "${wt_b}" && bundle exec yardwork exec --lock -- bundle exec ruby -e 'puts "slot=#{ENV["WORKTREE_SLOT"]}"')
+
+      - name: Tear down smoke-test worktrees
+        if: always()
+        run: |
+          set +e
+          for suffix in wt-a wt-b; do
+            wt_dir="${RUNNER_TEMP}/${{ inputs.app-name }}-${suffix}"
+            if [ -d "${wt_dir}" ]; then
+              (cd "${wt_dir}" && bundle exec yardwork down --remove --force) || true
+            fi
+          done
+          bundle exec yardwork prune || true
+          git worktree prune || true

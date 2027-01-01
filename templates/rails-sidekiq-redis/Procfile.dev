@@ -1,0 +1,2 @@
+web: bin/rails server -p "${PORT:-4000}" -b 127.0.0.1
+worker: bundle exec sidekiq -c "${SIDEKIQ_CONCURRENCY:-5}" -C config/sidekiq.yml

@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use or reference Yardwork in your work, please cite it using this metadata."
+title: "Yardwork: Parallel Git Worktree Isolated PostgreSQL & Redis Manager"
+type: software
+authors:
+  - given-names: Quintin
+    family-names: Adam
+version: "0.1.0"
+date-released: "2027-01-01"
+license: MIT
+repository-code: "https://github.com/QuintinAdam/yardwork"
+url: "https://quintinadam.github.io/yardwork/"
+keywords:
+  - git-worktree
+  - postgresql
+  - redis
+  - rails
+  - copy-on-write
+  - apfs
+  - reflink
+  - developer-tools
+  - ai-agents
+  - ruby
+abstract: >-
+  Yardwork is an MIT-licensed, zero-runtime-dependency Ruby gem and CLI that
+  isolates parallel Git worktrees for Rails applications and AI coding agents
+  using deterministic port slots, Copy-on-Write cloned PostgreSQL clusters
+  (APFS clonefile / Linux reflink), optional isolated Redis instances, automatic
+  Rails boot wiring, shared-database safety guards, and installable AI agent
+  skills and safety hooks.

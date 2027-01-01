@@ -1,0 +1,64 @@
+# Rails AI Sandbox starter template.
+# Routes LLM SDK traffic to a per-worktree fake LLM server slot by default so
+# AI coding agents never accidentally hit paid APIs during parallel testing.
+# Copy to config/worktree.yml in your application.
+
+app_name: ai_app
+base_branch: main
+schema_format: schema_rb
+preserve_schema_on_migrate: false
+
+ports:
+  rails: 4000
+  postgres: 54400
+  redis: 6400
+  custom:
+    fake_llm: 4700
+
+postgres:
+  bin_dir: auto
+  shared_port: 5432
+  golden_dir: auto
+  dev_database: ai_app_development
+  test_database: ai_app_test
+  permanent_shared_databases:
+    - ai_app_development
+    - ai_app_test
+  main_checkout_test_cluster: true
+  config:
+    max_connections: 60
+    shared_buffers: 128MB
+    max_wal_size: 4GB
+    max_locks_per_transaction: 256
+
+redis:
+  enabled: auto
+
+guards:
+  require_isolation_in_worktrees: true
+  block_shared_db_drop: true
+  allow_main_test_purge: true
+  clean_structure_sql: false
+
+env:
+  defaults:
+    FAKE_LLM_MODE: "stub"
+    LLM_REQUEST_TIMEOUT: "10"
+  overrides:
+    PGGSSENCMODE: "disable"
+    OPENAI_API_KEY: "sk-local-sandbox-disabled"
+    OPENAI_BASE_URL: "http://127.0.0.1:$WORKTREE_FAKE_LLM_PORT"
+    ANTHROPIC_API_KEY: "sk-ant-local-sandbox-disabled"
+    ANTHROPIC_BASE_URL: "http://127.0.0.1:$WORKTREE_FAKE_LLM_PORT"
+  switches:
+    REAL_LLM:
+      - OPENAI_API_KEY
+      - OPENAI_BASE_URL
+      - ANTHROPIC_API_KEY
+      - ANTHROPIC_BASE_URL
+
+copy_files: []
+
+hooks:
+  after_up: []
+  before_down: []

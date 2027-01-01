@@ -1,0 +1,51 @@
+# Multi-tenant Rails app using PostgreSQL schemas (e.g. apartment, ros-apartment,
+# or custom schema-per-tenant routing with acts_as_tenant).
+# Copy to config/worktree.yml in your application.
+
+app_name: saas_app
+base_branch: main
+schema_format: structure_sql
+preserve_schema_on_migrate: true
+
+ports:
+  rails: 4000
+  postgres: 54400
+  redis: 6400
+  custom: {}
+
+postgres:
+  bin_dir: auto
+  shared_port: 5432
+  golden_dir: auto
+  dev_database: saas_app_development
+  test_database: saas_app_test
+  permanent_shared_databases:
+    - saas_app_development
+    - saas_app_test
+  main_checkout_test_cluster: true
+  config:
+    max_connections: 80
+    shared_buffers: 256MB
+    max_wal_size: 4GB
+    max_locks_per_transaction: 1024
+
+redis:
+  enabled: auto
+
+guards:
+  require_isolation_in_worktrees: true
+  block_shared_db_drop: true
+  allow_main_test_purge: true
+  clean_structure_sql: true
+
+env:
+  defaults: {}
+  overrides:
+    PGGSSENCMODE: "disable"
+  switches: {}
+
+copy_files: []
+
+hooks:
+  after_up: []
+  before_down: []

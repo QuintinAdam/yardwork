@@ -1,0 +1,18 @@
+# Merge this snippet into your application's config/database.yml.
+# Yardwork exports DEV_DATABASE_URL, TEST_DATABASE_URL, and REDIS_URL into
+# .worktree/env and never writes DATABASE_URL, so an explicit DATABASE_URL wins.
+
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
+
+development:
+  <<: *default
+  url: <%= ENV["DEV_DATABASE_URL"] || ENV["DATABASE_URL"] %>
+  database: my_app_development
+
+test:
+  <<: *default
+  url: <%= ENV["TEST_DATABASE_URL"] || ENV["DATABASE_URL"] %>
+  database: my_app_test

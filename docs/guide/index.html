@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1116">
+  <meta name="description" content="Yardwork — Guide Hub, interactive port slot calculator, and architecture docs for isolating parallel Git worktrees with Copy-on-Write PostgreSQL and Redis.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Yardwork">
+  <meta property="og:title" content="Yardwork — Isolated PostgreSQL &amp; Redis for Parallel Git Worktrees">
+  <meta property="og:description" content="Deterministic port slots, Copy-on-Write PostgreSQL clusters (APFS clonefile / Linux reflink), isolated Redis, Rails safety guards, and AI agent skills.">
+  <meta property="og:url" content="https://quintinadam.github.io/yardwork/">
+  <meta property="og:image" content="https://quintinadam.github.io/yardwork/docs/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Yardwork — Parallel Git Worktree Isolation">
+  <meta name="twitter:description" content="Zero-runtime-dependency Ruby gem &amp; CLI for isolated PostgreSQL &amp; Redis across parallel Git worktrees.">
+  <meta name="twitter:image" content="https://quintinadam.github.io/yardwork/docs/og-card.png">
+  <title>Yardwork — Guide Hub &amp; Slot Calculator</title>
+  <style>
+    :root {
+      --bg: #0b1116;
+      --bg-elev: #0f1820;
+      --surface: #111b24;
+      --card: #15212c;
+      --card-hover: #182734;
+      --border: #233342;
+      --border-strong: #314658;
+      --ink: #f8fafc;
+      --muted: #94a3b8;
+      --subtle: #64748b;
+      --emerald: #10b981;
+      --emerald-bright: #34d399;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --gold: #f59e0b;
+      --gold-bright: #fbbf24;
+      --gold-soft: rgba(245, 158, 11, 0.14);
+      --cyan: #06b6d4;
+      --cyan-bright: #38bdf8;
+      --cyan-soft: rgba(6, 182, 212, 0.14);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.12);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(900px 420px at 15% -5%, rgba(16, 185, 129, 0.09), transparent 60%),
+        radial-gradient(760px 380px at 88% 4%, rgba(245, 158, 11, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--emerald-bright); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: var(--mono); }
+    code {
+      background: rgba(15, 24, 32, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.12em 0.4em;
+      font-size: 0.87em;
+      color: #e2e8f0;
+    }
+
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 22px;
+    }
+
+    /* Sticky Topbar */
+    header.topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(11, 17, 22, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 62px;
+      flex-wrap: wrap;
+      padding: 8px 0;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(245, 158, 11, 0.25));
+      border: 1px solid var(--emerald);
+      display: grid;
+      place-items: center;
+      color: var(--emerald-bright);
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      font-family: var(--mono);
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--ink); text-decoration: none; }
+
+    /* Hero */
+    .hero {
+      padding: 46px 0 36px;
+      text-align: center;
+    }
+    .pill-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font: 500 11px/1.2 var(--mono);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .pill.emerald { border-color: rgba(16, 185, 129, 0.45); background: var(--emerald-soft); color: var(--emerald-bright); }
+    .pill.gold { border-color: rgba(245, 158, 11, 0.45); background: var(--gold-soft); color: var(--gold-bright); }
+    .pill.cyan { border-color: rgba(6, 182, 212, 0.45); background: var(--cyan-soft); color: var(--cyan-bright); }
+
+    .hero h1 {
+      font-size: clamp(36px, 6vw, 58px);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      margin: 0 0 14px;
+    }
+    .hero h1 span {
+      background: linear-gradient(90deg, var(--emerald-bright), var(--cyan-bright), var(--gold-bright));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero .lead {
+      max-width: 720px;
+      margin: 0 auto 26px;
+      color: var(--muted);
+      font-size: 17px;
+    }
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 30px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 10px 20px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--card);
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 600;
+      transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+    }
+    .btn:hover {
+      transform: translateY(-1px);
+      border-color: var(--emerald);
+      background: var(--card-hover);
+      text-decoration: none;
+    }
+    .btn.primary {
+      background: linear-gradient(135deg, #059669, #10b981);
+      border-color: #34d399;
+      color: #062118;
+    }
+    .btn.primary:hover { background: linear-gradient(135deg, #10b981, #34d399); }
+
+    .hero-frame {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+      background: #0b1116;
+    }
+    .hero-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Sections */
+    section {
+      padding: 44px 0;
+      border-top: 1px solid rgba(35, 51, 66, 0.65);
+    }
+    .section-kicker {
+      font: 600 11px/1 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--gold-bright);
+      margin-bottom: 10px;
+    }
+    section h2 {
+      font-size: clamp(24px, 3.6vw, 34px);
+      letter-spacing: -0.02em;
+      margin: 0 0 10px;
+    }
+    .section-sub {
+      color: var(--muted);
+      max-width: 720px;
+      margin: 0 0 26px;
+    }
+
+    /* Grids & Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    /* Code Blocks with Copy */
+    .code-box {
+      position: relative;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-top: 12px;
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: #131e28;
+      border-bottom: 1px solid var(--border);
+      font: 500 11.5px/1 var(--mono);
+      color: var(--muted);
+    }
+    .copy-btn {
+      appearance: none;
+      background: var(--card);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font: 500 11px/1 var(--mono);
+      cursor: pointer;
+      transition: border-color 120ms ease, color 120ms ease;
+    }
+    .copy-btn:hover { border-color: var(--emerald); color: var(--emerald-bright); }
+    .copy-btn.copied { border-color: var(--emerald); color: var(--emerald-bright); background: var(--emerald-soft); }
+    .code-box pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #e2e8f0;
+    }
+
+    /* Interactive Slot Calculator */
+    .calc-shell {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 24px;
+    }
+    .calc-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+      align-items: end;
+    }
+    .field label {
+      display: block;
+      font: 600 11px/1.2 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .field input[type="number"],
+    .field input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--ink);
+      font: 500 14px/1.2 var(--mono);
+    }
+    .field input[type="number"]:focus,
+    .field input[type="text"]:focus {
+      outline: none;
+      border-color: var(--emerald);
+    }
+    .slot-slider-wrap {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+    }
+    .slot-slider-wrap input[type="range"] {
+      flex: 1 1 220px;
+      accent-color: var(--emerald);
+      cursor: pointer;
+    }
+    .slot-badge {
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--emerald-soft);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      color: var(--emerald-bright);
+      font: 700 13px/1 var(--mono);
+      min-width: 195px;
+      text-align: center;
+    }
+    .slot-badge.main {
+      background: var(--gold-soft);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: var(--gold-bright);
+    }
+    .port-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .port-tile {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .port-tile .label {
+      font: 600 11px/1.2 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .port-tile .val {
+      font: 700 26px/1.25 var(--mono);
+      margin-top: 6px;
+    }
+    .port-tile.rails .val { color: var(--emerald-bright); }
+    .port-tile.pg .val { color: var(--gold-bright); }
+    .port-tile.redis .val { color: var(--cyan-bright); }
+    .port-tile.custom .val { color: #cbd5e1; }
+    .port-tile .hint {
+      font: 400 11.5px/1.4 var(--mono);
+      color: var(--subtle);
+      margin-top: 4px;
+    }
+
+    /* Diagram Frames */
+    .diagram-frame {
+      background: #0b1116;
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 12px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+    .diagram-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--card);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    th {
+      background: #131e28;
+      font: 600 11.5px/1.2 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    /* Wiki link cards */
+    .wiki-card {
+      display: block;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      color: var(--ink);
+      transition: transform 120ms ease, border-color 120ms ease;
+    }
+    .wiki-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--emerald);
+      text-decoration: none;
+    }
+    .wiki-card h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      color: var(--emerald-bright);
+    }
+    .wiki-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 42px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark">Y</span>
+        <span>Yardwork</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#quick-start">Quick Start</a>
+        <a href="#slot-calculator">Slot Calculator</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#wiki">Wiki</a>
+        <a href="https://github.com/QuintinAdam/yardwork">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="wrap">
+    <section class="hero" style="border-top: none;">
+      <div class="pill-row">
+        <span class="pill emerald">Ruby &gt;= 3.2 · 0 Runtime Deps</span>
+        <span class="pill gold">APFS clonefile &amp; Linux reflink</span>
+        <span class="pill cyan">MIT License · v0.1.0</span>
+      </div>
+      <h1>Isolated PostgreSQL &amp; Redis for <span>Parallel Git Worktrees</span></h1>
+      <p class="lead">
+        Spin up concurrent Rails branches and AI coding agents with deterministic port slots,
+        Copy-on-Write cloned PostgreSQL clusters, optional isolated Redis instances, and fail-closed
+        guards against shared port <code>5432</code> drops.
+      </p>
+      <div class="cta-row">
+        <a class="btn primary" href="#quick-start">2-Minute Quick Start</a>
+        <a class="btn" href="#slot-calculator">Interactive Slot Calculator</a>
+        <a class="btn" href="https://github.com/QuintinAdam/yardwork/wiki">Read the Wiki</a>
+        <a class="btn" href="https://github.com/QuintinAdam/yardwork">View on GitHub</a>
+      </div>
+      <div class="hero-frame">
+        <img src="../hero-banner.png" alt="Yardwork — Isolated PostgreSQL and Redis for Parallel Git Worktrees">
+      </div>
+    </section>
+
+    <section id="why">
+      <div class="section-kicker">Why Yardwork</div>
+      <h2>Stop fighting port collisions and checkpointer deadlocks</h2>
+      <p class="section-sub">
+        Git lets you check out ten branches at once. Shared local infrastructure turns parallel work
+        back into a bottleneck.
+      </p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>⚡ Instant CoW Cloning</h3>
+          <p>
+            Clones a stopped, frozen golden PostgreSQL cluster via macOS APFS
+            <code>clonefile(2)</code> or Linux <code>cp --reflink=auto -a</code> — no shared
+            checkpointer stalls during parallel <code>CREATE/DROP DATABASE</code>.
+          </p>
+        </div>
+        <div class="card">
+          <h3>🔢 Deterministic Port Slots</h3>
+          <p>
+            Slot <code>N</code> maps predictably to Rails <code>4000+N</code>, PostgreSQL
+            <code>54400+N</code>, Redis <code>6400+N</code>, and custom base ports — every port in
+            a log line identifies its owning worktree.
+          </p>
+        </div>
+        <div class="card">
+          <h3>🛡️ Fail-Closed Safety Guards</h3>
+          <p>
+            Blocks uninitialized linked-worktree boots, shared port <code>5432</code> drops,
+            secret-leaking commands, and raw <code>rm -rf</code> teardown while keeping explicit
+            escape hatches for humans.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="quick-start">
+      <div class="section-kicker">Quick Start</div>
+      <h2>Isolated parallel worktrees in two minutes</h2>
+      <p class="section-sub">
+        Use Yardwork as a Rails gem with automatic boot guards, or install the standalone
+        stdlib-only CLI for any Git repository.
+      </p>
+      <div class="grid-2">
+        <div>
+          <h3 style="margin: 0 0 6px; font-size: 16px;">Rails Application</h3>
+          <div class="code-box">
+            <div class="code-head">
+              <span>bash · Rails quick start</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-rails">Copy</button>
+            </div>
+            <pre id="cmd-rails"><code>bundle add yardwork --group development,test
+bin/rails g yardwork:install
+bin/worktree golden          # or: bin/worktree golden --from-schema
+bin/worktree new feat/billing</code></pre>
+          </div>
+        </div>
+        <div>
+          <h3 style="margin: 0 0 6px; font-size: 16px;">Standalone CLI (Non-Rails)</h3>
+          <div class="code-box">
+            <div class="code-head">
+              <span>bash · Standalone CLI</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-standalone">Copy</button>
+            </div>
+            <pre id="cmd-standalone"><code>gem install yardwork
+yardwork init
+yardwork doctor
+yardwork golden --from-schema
+yardwork new feat/worker</code></pre>
+          </div>
+        </div>
+      </div>
+      <div class="code-box" style="margin-top: 18px;">
+        <div class="code-head">
+          <span>bash · Install AI agent skill &amp; safety hooks</span>
+          <button class="copy-btn" type="button" data-copy-target="cmd-agents">Copy</button>
+        </div>
+        <pre id="cmd-agents"><code>yardwork install-skill --agent all --with-hooks
+bin/worktree exec --lock -- bundle exec rails test test/models/user_test.rb</code></pre>
+      </div>
+    </section>
+
+    <section id="slot-calculator">
+      <div class="section-kicker">Interactive Tool</div>
+      <h2>Slot-to-Port Calculator</h2>
+      <p class="section-sub">
+        Adjust the slot number and base ports (matching <code>config/worktree.yml</code>) to preview
+        the exact ports and <code>.worktree/env</code> exports assigned by
+        <code>Yardwork::SlotAllocator</code>.
+      </p>
+      <div class="calc-shell">
+        <div class="calc-controls">
+          <div class="field">
+            <label for="slot-num">Slot N (0 = main)</label>
+            <input id="slot-num" type="number" min="0" max="99" value="1">
+          </div>
+          <div class="field">
+            <label for="app-name">app_name</label>
+            <input id="app-name" type="text" value="my_app">
+          </div>
+          <div class="field">
+            <label for="base-rails">ports.rails</label>
+            <input id="base-rails" type="number" min="1024" max="65000" value="4000">
+          </div>
+          <div class="field">
+            <label for="base-pg">ports.postgres</label>
+            <input id="base-pg" type="number" min="1024" max="65000" value="54400">
+          </div>
+          <div class="field">
+            <label for="base-redis">ports.redis</label>
+            <input id="base-redis" type="number" min="1024" max="65000" value="6400">
+          </div>
+          <div class="field">
+            <label for="base-custom">ports.custom.fake_llm</label>
+            <input id="base-custom" type="number" min="1024" max="65000" value="4700">
+          </div>
+          <div class="slot-slider-wrap">
+            <input id="slot-range" type="range" min="0" max="12" value="1" aria-label="Slot slider">
+            <span id="slot-badge" class="slot-badge">Slot 1 · Linked worktree</span>
+          </div>
+        </div>
+
+        <div class="port-grid">
+          <div class="port-tile rails">
+            <div class="label">Rails / Web</div>
+            <div class="val" id="out-rails">:4001</div>
+            <div class="hint" id="hint-rails">PORT=4001</div>
+          </div>
+          <div class="port-tile pg">
+            <div class="label">PostgreSQL</div>
+            <div class="val" id="out-pg">:54401</div>
+            <div class="hint" id="hint-pg">dev + test isolated cluster</div>
+          </div>
+          <div class="port-tile redis">
+            <div class="label">Redis</div>
+            <div class="val" id="out-redis">:6401</div>
+            <div class="hint" id="hint-redis">REDIS_URL=redis://127.0.0.1:6401/0</div>
+          </div>
+          <div class="port-tile custom">
+            <div class="label">Custom (fake_llm)</div>
+            <div class="val" id="out-custom">:4701</div>
+            <div class="hint" id="hint-custom">WORKTREE_FAKE_LLM_PORT=4701</div>
+          </div>
+        </div>
+
+        <div class="code-box" style="margin-top: 0;">
+          <div class="code-head">
+            <span>Generated .worktree/env preview (DATABASE_URL intentionally omitted)</span>
+            <button class="copy-btn" type="button" data-copy-target="out-env">Copy</button>
+          </div>
+          <pre id="out-env"><code></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="section-kicker">Architecture</div>
+      <h2>Copy-on-Write Isolation &amp; Slot Allocation</h2>
+      <p class="section-sub">
+        A single stopped golden cluster spawns isolated per-worktree PostgreSQL &amp; Redis
+        instances atomically under <code>&lt;git-common-dir&gt;/yardwork-ports.lock</code>.
+      </p>
+      <div class="diagram-frame">
+        <img src="../diagrams/architecture.svg" alt="Yardwork Copy-on-Write Isolation Architecture">
+      </div>
+      <div class="diagram-frame">
+        <img src="../diagrams/slot-allocation.svg" alt="Yardwork Deterministic Port Slot Map">
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <div class="section-kicker">Benchmarks</div>
+      <h2>Measured Performance</h2>
+      <p class="section-sub">
+        Measured on a fresh-install Rails 8.1.2 dogfood app (Apple Silicon macOS, Ruby 4.0.1,
+        PostgreSQL 18.7, APFS CoW).
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Scenario</th>
+              <th>Platform / Filesystem</th>
+              <th>Measured Time</th>
+              <th>Disk Delta</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>bin/worktree golden --from-schema</code></td>
+              <td>macOS APFS · PG 18.7</td>
+              <td><strong>1.45s</strong></td>
+              <td>71 MB</td>
+              <td>Frozen &amp; analyzed base cluster</td>
+            </tr>
+            <tr>
+              <td>Two concurrent <code>bin/worktree new</code></td>
+              <td>macOS APFS · PG 18.7</td>
+              <td><strong>5.47s</strong> total</td>
+              <td>~CoW blocks</td>
+              <td>Atomic slot lock; zero port collisions</td>
+            </tr>
+            <tr>
+              <td>Two parallel <code>bundle exec rails test</code></td>
+              <td>macOS APFS · PG 18.7</td>
+              <td><strong>2.16s</strong> wall</td>
+              <td>—</td>
+              <td><code>0.82s</code> / <code>0.93s</code> per suite (8 workers each)</td>
+            </tr>
+            <tr>
+              <td><code>SharedDatabaseGuard</code> on port <code>5432</code></td>
+              <td>Rails 8.1.2</td>
+              <td><strong>Instant</strong></td>
+              <td>0 B</td>
+              <td>Blocked <code>db:drop</code> immediately (<code>GuardError</code>)</td>
+            </tr>
+            <tr>
+              <td>Clean <code>down --remove</code> (2 worktrees)</td>
+              <td>macOS APFS · PG 18.7</td>
+              <td><strong>10.14s</strong> total</td>
+              <td>&minus;all state</td>
+              <td>~5.07s each; zero orphaned processes</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="wiki">
+      <div class="section-kicker">Documentation</div>
+      <h2>Explore the Yardwork Wiki</h2>
+      <p class="section-sub">
+        Step-by-step guides covering Rails integration, CoW internals, AI coding agents, custom
+        services, and troubleshooting.
+      </p>
+      <div class="grid-3">
+        <a class="wiki-card" href="https://github.com/QuintinAdam/yardwork/wiki/Getting-Started-Rails">
+          <h3>Getting Started (Rails) →</h3>
+          <p>Install the gem, run the generator, wire <code>database.yml</code>, and launch your first isolated worktree.</p>
+        </a>
+        <a class="wiki-card" href="https://github.com/QuintinAdam/yardwork/wiki/How-CoW-Isolation-Works">
+          <h3>How CoW Isolation Works →</h3>
+          <p>APFS <code>clonefile(2)</code>, Linux reflink, <code>golden-migrate</code>, atomic slot locks, and CWD teardown.</p>
+        </a>
+        <a class="wiki-card" href="https://github.com/QuintinAdam/yardwork/wiki/Parallel-AI-Agents-Guide">
+          <h3>Parallel AI Agents Guide →</h3>
+          <p>Skill pack for Claude Code, Antigravity, Codex, and Cursor plus <code>exec --lock</code> and safety hooks.</p>
+        </a>
+        <a class="wiki-card" href="https://github.com/QuintinAdam/yardwork/wiki/Configuration-and-Custom-Services">
+          <h3>Configuration &amp; Custom Services →</h3>
+          <p>Full <code>config/worktree.yml</code> schema, <code>.worktree/local.yml</code>, hooks, switches, and adapters.</p>
+        </a>
+        <a class="wiki-card" href="https://github.com/QuintinAdam/yardwork/wiki/Troubleshooting-and-FAQ">
+          <h3>Troubleshooting &amp; FAQ →</h3>
+          <p>Exit codes, macOS <code>kern.sysv.shmmni</code>, stale locks, <code>structure.sql</code> diffs, and FAQs.</p>
+        </a>
+        <a class="wiki-card" href="https://github.com/QuintinAdam/yardwork/blob/main/docs/ROADMAP.md">
+          <h3>Roadmap &amp; Good First Issues →</h3>
+          <p>Planned MySQL, SQLite, Docker Compose adapters, shell completions, and contribution scope.</p>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <div><strong>Yardwork</strong> · MIT License · Copyright (c) 2027 Quintin Adam</div>
+      <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+        <a href="https://github.com/QuintinAdam/yardwork">GitHub</a>
+        <a href="https://github.com/QuintinAdam/yardwork/wiki">Wiki</a>
+        <a href="https://github.com/QuintinAdam/yardwork/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+        <a href="https://github.com/QuintinAdam/yardwork/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/QuintinAdam/yardwork/blob/main/SECURITY.md">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var slotNum = document.getElementById("slot-num");
+      var slotRange = document.getElementById("slot-range");
+      var appName = document.getElementById("app-name");
+      var baseRails = document.getElementById("base-rails");
+      var basePg = document.getElementById("base-pg");
+      var baseRedis = document.getElementById("base-redis");
+      var baseCustom = document.getElementById("base-custom");
+      var badge = document.getElementById("slot-badge");
+
+      var outRails = document.getElementById("out-rails");
+      var hintRails = document.getElementById("hint-rails");
+      var outPg = document.getElementById("out-pg");
+      var hintPg = document.getElementById("hint-pg");
+      var outRedis = document.getElementById("out-redis");
+      var hintRedis = document.getElementById("hint-redis");
+      var outCustom = document.getElementById("out-custom");
+      var hintCustom = document.getElementById("hint-custom");
+      var outEnv = document.getElementById("out-env").querySelector("code");
+
+      function clampInt(el, fallback, min, max) {
+        var n = parseInt(el.value, 10);
+        if (isNaN(n)) return fallback;
+        return Math.min(max, Math.max(min, n));
+      }
+
+      function sanitizeApp(raw) {
+        var cleaned = (raw || "my_app").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+        return cleaned || "my_app";
+      }
+
+      function render() {
+        var slot = clampInt(slotNum, 1, 0, 99);
+        var app = sanitizeApp(appName.value);
+        var rPort = clampInt(baseRails, 4000, 1024, 65000) + slot;
+        var pPort = clampInt(basePg, 54400, 1024, 65000) + slot;
+        var rdPort = clampInt(baseRedis, 6400, 1024, 65000) + slot;
+        var cPort = clampInt(baseCustom, 4700, 1024, 65000) + slot;
+
+        slotRange.value = String(Math.min(12, slot));
+        if (slot === 0) {
+          badge.textContent = "Slot 0 · Main checkout";
+          badge.classList.add("main");
+          hintPg.textContent = "test-only cluster (dev stays on :5432)";
+        } else {
+          badge.textContent = "Slot " + slot + " · Linked worktree";
+          badge.classList.remove("main");
+          hintPg.textContent = "dev + test isolated cluster";
+        }
+
+        outRails.textContent = ":" + rPort;
+        hintRails.textContent = "PORT=" + rPort;
+        outPg.textContent = ":" + pPort;
+        outRedis.textContent = ":" + rdPort;
+        hintRedis.textContent = "REDIS_URL=redis://127.0.0.1:" + rdPort + "/0";
+        outCustom.textContent = ":" + cPort;
+        hintCustom.textContent = "WORKTREE_FAKE_LLM_PORT=" + cPort;
+
+        var lines = [
+          "WORKTREE_SLOT=" + slot,
+          "PORT=" + rPort,
+          "WORKTREE_PG_PORT=" + pPort
+        ];
+        if (slot > 0) {
+          lines.push("DEV_DATABASE_URL=postgres://127.0.0.1:" + pPort + "/" + app + "_development");
+        }
+        lines.push("TEST_DATABASE_URL=postgres://127.0.0.1:" + pPort + "/" + app + "_test");
+        lines.push("WORKTREE_REDIS_PORT=" + rdPort);
+        lines.push("REDIS_URL=redis://127.0.0.1:" + rdPort + "/0");
+        lines.push("WORKTREE_FAKE_LLM_PORT=" + cPort);
+        lines.push("PGGSSENCMODE=disable");
+        outEnv.textContent = lines.join("\n");
+      }
+
+      slotRange.addEventListener("input", function () {
+        slotNum.value = slotRange.value;
+        render();
+      });
+
+      [slotNum, appName, baseRails, basePg, baseRedis, baseCustom].forEach(function (el) {
+        el.addEventListener("input", render);
+      });
+
+      document.querySelectorAll(".copy-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var targetId = btn.getAttribute("data-copy-target");
+          var target = document.getElementById(targetId);
+          if (!target) return;
+          var text = target.innerText || target.textContent || "";
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+              btn.textContent = "Copied";
+              btn.classList.add("copied");
+              setTimeout(function () {
+                btn.textContent = "Copy";
+                btn.classList.remove("copied");
+              }, 1400);
+            }).catch(function () {});
+          }
+        });
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

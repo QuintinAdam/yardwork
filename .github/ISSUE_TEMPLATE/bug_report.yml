@@ -1,0 +1,64 @@
+name: Bug Report
+description: Report a bug, crash, port collision, or unexpected guard behavior in Yardwork.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please **never** paste full shell environments, process command lines (`ps aux`), or
+        secrets/tokens into an issue. Redact usernames or private paths if needed.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected instead.
+      placeholder: Expected `yardwork up` to allocate slot 1, but...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands to reproduce the issue.
+      placeholder: |
+        1. Run `yardwork golden --from-schema`
+        2. Run `yardwork new feat/example`
+        3. Observe error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include output from `yardwork doctor` (redacted if needed).
+      placeholder: |
+        - Yardwork version: 0.1.0
+        - Ruby version: 3.3.x
+        - OS & filesystem: macOS 15 APFS / Ubuntu 24.04 ext4
+        - PostgreSQL version: 17
+        - Redis version: 7.x
+        - Rails version (if applicable): 8.0
+    validations:
+      required: true
+
+  - type: input
+    id: exit_code
+    attributes:
+      label: Exit code
+      description: Exit status returned by `yardwork` (`0`, `1`, `2`, `3`, `4`, `64`).
+      placeholder: "2"
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Paste only the relevant redacted error output.
+      render: text
+    validations:
+      required: false

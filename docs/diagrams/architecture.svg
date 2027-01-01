@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460" role="img" aria-label="Yardwork Copy-on-Write Isolation Architecture">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1116"/>
+      <stop offset="100%" stop-color="#111b24"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e2d3b" stroke-width="0.6" opacity="0.5"/>
+    </pattern>
+  </defs>
+
+  <rect width="1120" height="460" rx="14" fill="url(#bg)"/>
+  <rect width="1120" height="460" rx="14" fill="url(#grid)"/>
+
+  <!-- Header -->
+  <text x="40" y="46" fill="#f8fafc" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="22" font-weight="700">Yardwork Copy-on-Write Architecture</text>
+  <text x="40" y="70" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13">One read-only golden cluster spawns isolated per-worktree PostgreSQL &amp; Redis clusters in &lt; 1 second</text>
+
+  <!-- Shared Server (Protected) -->
+  <g transform="translate(40, 118)">
+    <rect width="205" height="106" rx="10" fill="#17222d" stroke="#475569" stroke-width="1.5"/>
+    <rect width="205" height="28" rx="10" fill="#23303e"/>
+    <rect y="18" width="205" height="10" fill="#23303e"/>
+    <circle cx="16" cy="14" r="4" fill="#ef4444"/>
+    <text x="28" y="18" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">Shared PG :5432</text>
+    <text x="16" y="54" fill="#f8fafc" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="600">Local Dev Server</text>
+    <text x="16" y="74" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">read-only pg_dump</text>
+    <rect x="14" y="83" width="177" height="16" rx="4" fill="#3f1d1d" stroke="#ef4444" stroke-width="0.8"/>
+    <text x="102" y="94" text-anchor="middle" fill="#fca5a5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">SharedDatabaseGuard active</text>
+  </g>
+
+  <!-- Arrow: Shared PG -> Golden Cluster -->
+  <path d="M 245 171 L 315 171" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="6,4" fill="none"/>
+  <polygon points="315,165 327,171 315,177" fill="#f59e0b"/>
+  <text x="282" y="160" text-anchor="middle" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">golden</text>
+
+  <!-- Golden Cluster -->
+  <g transform="translate(328, 102)">
+    <rect width="236" height="138" rx="12" fill="#1c1917" stroke="#f59e0b" stroke-width="2"/>
+    <rect width="236" height="32" rx="12" fill="#292112"/>
+    <rect y="20" width="236" height="12" fill="#292112"/>
+    <circle cx="18" cy="16" r="5" fill="#fbbf24"/>
+    <text x="31" y="20" fill="#fde68a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">GOLDEN CLUSTER (stopped)</text>
+    <text x="18" y="56" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">~/.local/share/&lt;app&gt;/golden-pg</text>
+    <text x="18" y="78" fill="#a8a29e" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="11.5">• vacuumdb --freeze --analyze</text>
+    <text x="18" y="96" fill="#a8a29e" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="11.5">• Pre-loaded dev + test DBs</text>
+    <text x="18" y="114" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">APFS clonefile(2) / reflink=auto</text>
+  </g>
+
+  <!-- Git Common Dir Lock -->
+  <g transform="translate(328, 286)">
+    <rect width="236" height="90" rx="10" fill="#131e29" stroke="#334155" stroke-width="1.5"/>
+    <text x="18" y="26" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">ATOMIC SLOT LOCK</text>
+    <text x="18" y="47" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">git-common-dir/</text>
+    <text x="18" y="62" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">  yardwork-ports.lock</text>
+    <text x="18" y="80" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="10.5">Zero race conditions across parallel agents</text>
+  </g>
+
+  <!-- Branching CoW Paths -->
+  <path d="M 564 171 C 625 171, 620 120, 688 120" stroke="url(#emerald)" stroke-width="3" fill="none"/>
+  <polygon points="688,114 700,120 688,126" fill="#34d399"/>
+
+  <path d="M 564 171 C 625 171, 620 242, 688 242" stroke="url(#cyan)" stroke-width="3" fill="none"/>
+  <polygon points="688,236 700,242 688,248" fill="#38bdf8"/>
+
+  <path d="M 564 171 C 625 171, 620 364, 688 364" stroke="url(#amber)" stroke-width="3" fill="none"/>
+  <polygon points="688,358 700,364 688,370" fill="#fbbf24"/>
+
+  <text x="628" y="106" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">CoW clone</text>
+  <text x="628" y="232" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">CoW clone</text>
+  <text x="628" y="346" text-anchor="middle" fill="#fcd34d" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">CoW clone</text>
+
+  <!-- Worktree Slot 1 -->
+  <g transform="translate(702, 74)">
+    <rect width="378" height="92" rx="10" fill="#0f231e" stroke="#10b981" stroke-width="1.8"/>
+    <rect x="14" y="12" width="58" height="20" rx="5" fill="#064e3b"/>
+    <text x="43" y="26" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">SLOT 1</text>
+    <text x="82" y="26" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700">feat/billing</text>
+    <text x="364" y="26" text-anchor="end" fill="#6ee7b7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Agent A (Claude Code)</text>
+    <text x="16" y="54" fill="#d1fae5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Rails :4001  ·  PG :54401  ·  Redis :6401</text>
+    <text x="16" y="75" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Own checkpointer · fsync=off · .worktree/env</text>
+  </g>
+
+  <!-- Worktree Slot 2 -->
+  <g transform="translate(702, 196)">
+    <rect width="378" height="92" rx="10" fill="#0c202c" stroke="#06b6d4" stroke-width="1.8"/>
+    <rect x="14" y="12" width="58" height="20" rx="5" fill="#164e63"/>
+    <text x="43" y="26" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">SLOT 2</text>
+    <text x="82" y="26" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700">feat/search</text>
+    <text x="364" y="26" text-anchor="end" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Agent B (Antigravity)</text>
+    <text x="16" y="54" fill="#e0f2fe" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Rails :4002  ·  PG :54402  ·  Redis :6402</text>
+    <text x="16" y="75" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Own checkpointer · fsync=off · .worktree/env</text>
+  </g>
+
+  <!-- Worktree Slot 3 -->
+  <g transform="translate(702, 318)">
+    <rect width="378" height="92" rx="10" fill="#231a0f" stroke="#f59e0b" stroke-width="1.8"/>
+    <rect x="14" y="12" width="58" height="20" rx="5" fill="#78350f"/>
+    <text x="43" y="26" text-anchor="middle" fill="#fcd34d" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">SLOT 3</text>
+    <text x="82" y="26" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700">fix/webhooks</text>
+    <text x="364" y="26" text-anchor="end" fill="#fcd34d" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Agent C (Codex)</text>
+    <text x="16" y="54" fill="#fef3c7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Rails :4003  ·  PG :54403  ·  Redis :6403</text>
+    <text x="16" y="75" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Own checkpointer · fsync=off · .worktree/env</text>
+  </g>
+
+  <!-- Legend / Guardrails Box -->
+  <g transform="translate(40, 286)">
+    <rect width="205" height="90" rx="10" fill="#131e29" stroke="#334155" stroke-width="1.5"/>
+    <text x="16" y="26" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">BOOT PRECEDENCE</text>
+    <text x="16" y="46" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="11">1. Explicit DATABASE_URL</text>
+    <text x="16" y="63" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="11">2. .worktree/env overrides</text>
+    <text x="16" y="80" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="11">3. env.defaults (if unset)</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="40" y="436" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">yardwork · zero runtime gem dependencies · macOS APFS &amp; Linux Btrfs/XFS · MIT License</text>
+</svg>

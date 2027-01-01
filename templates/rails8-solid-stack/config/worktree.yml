@@ -1,0 +1,50 @@
+# Minimal Rails 8 + PostgreSQL + Solid Queue / Solid Cache / Solid Cable (no Redis).
+# Copy to config/worktree.yml in your application.
+
+app_name: my_app
+base_branch: main
+schema_format: schema_rb
+preserve_schema_on_migrate: false
+
+ports:
+  rails: 4000
+  postgres: 54400
+  redis: 6400
+  custom: {}
+
+postgres:
+  bin_dir: auto
+  shared_port: 5432
+  golden_dir: auto
+  dev_database: my_app_development
+  test_database: my_app_test
+  permanent_shared_databases:
+    - my_app_development
+    - my_app_test
+  main_checkout_test_cluster: true
+  config:
+    max_connections: 60
+    shared_buffers: 128MB
+    max_wal_size: 4GB
+    max_locks_per_transaction: 256
+
+redis:
+  enabled: false
+
+guards:
+  require_isolation_in_worktrees: true
+  block_shared_db_drop: true
+  allow_main_test_purge: true
+  clean_structure_sql: false
+
+env:
+  defaults: {}
+  overrides:
+    PGGSSENCMODE: "disable"
+  switches: {}
+
+copy_files: []
+
+hooks:
+  after_up: []
+  before_down: []
