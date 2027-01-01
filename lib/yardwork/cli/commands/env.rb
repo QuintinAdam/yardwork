@@ -10,7 +10,7 @@ module Yardwork
             opts.banner = "Usage: yardwork env [--format sh|fish|json]"
             opts.on("--format FMT", "Output format: sh, fish, or json") { |fmt| format_name = fmt }
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           values = worktree_env_file.read
           raise GuardError, "Worktree is not initialized. Run `yardwork up` first." if values.empty?

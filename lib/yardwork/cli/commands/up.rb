@@ -11,7 +11,7 @@ module Yardwork
           parser = OptionParser.new do |opts|
             opts.banner = "Usage: yardwork up"
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           if repo.main?
             bring_up_main
@@ -45,9 +45,7 @@ module Yardwork
             raise PrerequisiteError, "No golden cluster found at #{golden.dir}. Run `yardwork golden` first."
           end
 
-          allocation = allocate_slot!
-          env_values = EnvFile.build_linked_env(config: config, slot: allocation[:slot], ports: allocation[:ports])
-          worktree_env_file.write(env_values)
+          allocation, env_values = allocate_slot!
 
           ensure_pg_cluster!(allocation[:ports][:postgres])
           ensure_redis!(allocation[:ports][:redis]) if allocation[:ports][:redis]
@@ -64,7 +62,7 @@ module Yardwork
             result = allocator.allocate_for_current
             env_values = EnvFile.build_linked_env(config: config, slot: result[:slot], ports: result[:ports])
             worktree_env_file.write(env_values)
-            result
+            [result, env_values]
           end
         end
 

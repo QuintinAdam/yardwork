@@ -17,15 +17,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
 
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=(.*)$", re.DOTALL)
 PROC_SECRET_RE = re.compile(r"/proc/(?:\d+|self|thread-self)/(?:environ|cmdline)(?:\b|$)")
+SQL_COMMENT_RE = re.compile(r"/\*.*?\*/|--[^\n]*", re.DOTALL)
 DROP_DB_SQL_RE = re.compile(r"\bDROP\s+DATABASE\b", re.IGNORECASE)
-URI_PORT_RE = re.compile(r"^postgres(?:ql)?://[^/\s]*:(\d+)(?:/|\?|$)", re.IGNORECASE)
-URI_HOST_RE = re.compile(r"^postgres(?:ql)?://(?:[^@/\s]*@)?([^:/?\s]+)", re.IGNORECASE)
 PG_URI_RE = re.compile(r"^postgres(?:ql)?://", re.IGNORECASE)
+CONNINFO_KV_RE = re.compile(r"\b(host|hostaddr|port)\s*=\s*([^\s'\"]+|'[^']*'|\"[^\"]*\")", re.IGNORECASE)
 
 PS_VALUE_FLAGS = {
     "-o",
@@ -58,11 +60,16 @@ PS_VALUE_FLAGS = {
 PS_FORBIDDEN_FIELDS = {"command", "cmd", "args", "env", "environ"}
 
 WRAPPER_COMMANDS = {"sudo", "command", "builtin", "exec", "nohup", "time", "nice"}
+WRAPPER_VALUE_FLAGS = {
+    "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "--user", "--group", "--chdir", "--host", "--prompt", "--role", "--type", "--other-user"},
+    "nice": {"-n", "--adjustment"},
+    "time": {"-f", "-o", "--format", "--output"},
+}
 SAFE_MESSAGE_COMMANDS = {"echo", "printf"}
 SHELL_INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh"}
-LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
+LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "0.0.0.0", "::1"}
 
-# Ruby/Python/Node patterns that allow single-key lookups but block full env dumps.
+# Ruby/Python/Node/Perl/Awk patterns that allow single-key lookups but block full env dumps.
 RUBY_ENV_TOKEN_RE = re.compile(r"\bENV\b")
 RUBY_SAFE_ENV_RE = re.compile(
     r"\bENV\s*(?:\[|\.\s*(?:fetch|key\?|has_key\?|include\?|member\?|values_at)\s*[\(\s'\"]|\.\s*\[\s*)"
@@ -72,8 +79,13 @@ PY_SAFE_ENVIRON_RE = re.compile(r"\b(?:os\s*\.\s*environ|environ)\s*(?:\[|\.\s*(
 PY_IN_ENVIRON_RE = re.compile(r"\bin\s+(?:os\s*\.\s*environ|environ)\b")
 NODE_ENV_RE = re.compile(r"\bprocess\s*\.\s*env\b")
 NODE_SAFE_ENV_RE = re.compile(r"\bprocess\s*\.\s*env\s*(?:\.|\[)")
+PERL_ENV_RE = re.compile(r"%ENV\b|\\ENV\b|values\s*%ENV|keys\s*%ENV")
+AWK_ENVIRON_RE = re.compile(r"\bENVIRON\b")
+AWK_SAFE_ENVIRON_RE = re.compile(r"\bENVIRON\s*\[")
+BACKTICK_CMD_RE = re.compile(r"`([^`]+)`")
+SHUTIL_RMTREE_RE = re.compile(r"\bshutil\s*\.\s*rmtree\s*\(\s*(['\"])([^'\"]+)\1")
 
-WORKTREE_STATE_NAMES = {".worktree", ".worktree/pg"}
+WORKTREE_STATE_NAMES = {".worktree", ".worktree/pg", ".worktree/redis", ".worktree/env"}
 
 
 def parse_payload(raw: str) -> Tuple[Optional[str], Optional[str]]:
@@ -344,13 +356,21 @@ def split_commands(command: str) -> List[List[str]]:
     return commands
 
 
-def strip_redirections(tokens: List[str]) -> Tuple[List[str], List[str]]:
-    """Return (command_tokens, redirected_paths)."""
+def strip_redirections(tokens: List[str]) -> Tuple[List[str], List[str], List[str]]:
+    """Return (command_tokens, redirected_paths, here_strings)."""
     cmd_tokens: List[str] = []
     redir_paths: List[str] = []
+    here_strings: List[str] = []
     i = 0
     while i < len(tokens):
         tok = tokens[i]
+        if tok == "<<<":
+            if i + 1 < len(tokens):
+                here_strings.append(tokens[i + 1])
+                i += 2
+                continue
+            i += 1
+            continue
         if tok in ("<", "<<", ">", ">>", "<&", ">&"):
             if i + 1 < len(tokens):
                 redir_paths.append(tokens[i + 1])
@@ -360,23 +380,28 @@ def strip_redirections(tokens: List[str]) -> Tuple[List[str], List[str]]:
             continue
         cmd_tokens.append(tok)
         i += 1
-    return cmd_tokens, redir_paths
+    return cmd_tokens, redir_paths, here_strings
+
+
+def parse_ps_fields(fmt: str) -> set[str]:
+    return {
+        part.split("=", 1)[0].strip().lower()
+        for part in re.split(r"[,\s]+", fmt)
+        if part.strip()
+    }
 
 
 def check_ps(args: List[str]) -> Optional[str]:
     i = 0
+    has_a = False
+    has_x = False
     while i < len(args):
         tok = args[i]
         if tok == "--":
             break
         if tok in PS_VALUE_FLAGS:
             if tok in ("-o", "-O", "--format") and i + 1 < len(args):
-                fields = {
-                    part.split("=", 1)[0].strip().lower()
-                    for part in re.split(r"[,\s]+", args[i + 1])
-                    if part.strip()
-                }
-                if fields & PS_FORBIDDEN_FIELDS:
+                if parse_ps_fields(args[i + 1]) & PS_FORBIDDEN_FIELDS:
                     return (
                         "Blocked secret-leaking command (`ps -o command/cmd/args/env`). "
                         "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
@@ -385,13 +410,7 @@ def check_ps(args: List[str]) -> Optional[str]:
             continue
 
         if tok.startswith("--format="):
-            fmt = tok.split("=", 1)[1]
-            fields = {
-                part.split("=", 1)[0].strip().lower()
-                for part in re.split(r"[,\s]+", fmt)
-                if part.strip()
-            }
-            if fields & PS_FORBIDDEN_FIELDS:
+            if parse_ps_fields(tok.split("=", 1)[1]) & PS_FORBIDDEN_FIELDS:
                 return (
                     "Blocked secret-leaking command (`ps --format`). "
                     "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
@@ -399,28 +418,49 @@ def check_ps(args: List[str]) -> Optional[str]:
             i += 1
             continue
 
-        if tok.startswith("-o") and len(tok) > 2:
-            fmt = tok[2:]
-            fields = {
-                part.split("=", 1)[0].strip().lower()
-                for part in re.split(r"[,\s]+", fmt)
-                if part.strip()
-            }
-            if fields & PS_FORBIDDEN_FIELDS:
-                return (
-                    "Blocked secret-leaking command (`ps -o command/cmd/args/env`). "
-                    "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
-                )
-            i += 1
-            continue
-
         if tok.startswith("-") and not tok.startswith("--"):
             flags = tok[1:]
-            if "f" in flags or "F" in flags or ("a" in flags and "x" in flags):
+            # Handle combined flags ending in -o / -O, such as `-eo pid,command` or `-Ao pid,args`.
+            if "o" in flags or "O" in flags:
+                o_pos = flags.find("o") if "o" in flags else flags.find("O")
+                prefix = flags[:o_pos]
+                inline_fmt = flags[o_pos + 1 :]
+                if "f" in prefix or "F" in prefix or ("a" in prefix and "x" in prefix):
+                    return (
+                        "Blocked secret-leaking command (`ps -ef` / full listing). "
+                        "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
+                    )
+                if "a" in prefix:
+                    has_a = True
+                if "x" in prefix:
+                    has_x = True
+                if inline_fmt:
+                    if parse_ps_fields(inline_fmt) & PS_FORBIDDEN_FIELDS:
+                        return (
+                            "Blocked secret-leaking command (`ps -o command/cmd/args/env`). "
+                            "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
+                        )
+                    i += 1
+                elif i + 1 < len(args):
+                    if parse_ps_fields(args[i + 1]) & PS_FORBIDDEN_FIELDS:
+                        return (
+                            "Blocked secret-leaking command (`ps -o command/cmd/args/env`). "
+                            "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
+                        )
+                    i += 2
+                else:
+                    i += 1
+                continue
+
+            if "f" in flags or "F" in flags:
                 return (
                     "Blocked secret-leaking command (`ps -ef` / full listing). "
                     "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
                 )
+            if "a" in flags:
+                has_a = True
+            if "x" in flags:
+                has_x = True
             i += 1
             continue
 
@@ -432,7 +472,17 @@ def check_ps(args: List[str]) -> Optional[str]:
                         "Blocked secret-leaking command (`ps aux` / `ps e`). "
                         "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
                     )
+                if "a" in tok:
+                    has_a = True
+                if "x" in tok:
+                    has_x = True
         i += 1
+
+    if has_a and has_x:
+        return (
+            "Blocked secret-leaking command (`ps -a -x` / full listing). "
+            "Use `ps -o pid,etime -p <pid>` or `bin/worktree status` instead."
+        )
     return None
 
 
@@ -466,17 +516,17 @@ def check_pgrep(args: List[str]) -> Optional[str]:
     return None
 
 
-def check_inline_env_dump(cmd: str, args: List[str]) -> Optional[str]:
+def check_inline_env_dump(cmd: str, args: List[str], exported_env: Dict[str, str], depth: int) -> Optional[str]:
     i = 0
     while i < len(args):
         tok = args[i]
         if tok == "--":
             break
         code: Optional[str] = None
-        if cmd == "ruby" and tok in ("-e", "-E") and i + 1 < len(args):
+        if cmd in ("ruby", "perl") and tok in ("-e", "-E") and i + 1 < len(args):
             code = args[i + 1]
             i += 2
-        elif cmd == "ruby" and tok.startswith("-e") and len(tok) > 2:
+        elif cmd in ("ruby", "perl") and tok.startswith("-e") and len(tok) > 2:
             code = tok[2:]
             i += 1
         elif cmd in ("python", "python3") and tok == "-c" and i + 1 < len(args):
@@ -491,12 +541,21 @@ def check_inline_env_dump(cmd: str, args: List[str]) -> Optional[str]:
         elif cmd == "node" and tok.startswith("--eval="):
             code = tok.split("=", 1)[1]
             i += 1
+        elif cmd == "awk" and not tok.startswith("-"):
+            code = tok
+            i += 1
         else:
             i += 1
             continue
 
         if not code:
             continue
+
+        if cmd in ("ruby", "perl"):
+            for backtick_cmd in BACKTICK_CMD_RE.findall(code):
+                reason = inspect_command(backtick_cmd, exported_env, depth + 1)
+                if reason:
+                    return reason
 
         if cmd == "ruby":
             if RUBY_ENV_TOKEN_RE.search(code):
@@ -506,7 +565,21 @@ def check_inline_env_dump(cmd: str, args: List[str]) -> Optional[str]:
                         "Blocked inline Ruby dump of `ENV`. "
                         "Read specific keys instead, e.g. `ENV[\"PORT\"]`."
                     )
+        elif cmd == "perl":
+            if PERL_ENV_RE.search(code):
+                return "Blocked inline Perl dump of `%ENV`. Read specific keys instead, e.g. `$ENV{PORT}`."
+        elif cmd == "awk":
+            if AWK_ENVIRON_RE.search(code):
+                cleaned = AWK_SAFE_ENVIRON_RE.sub("", code)
+                if AWK_ENVIRON_RE.search(cleaned):
+                    return "Blocked `awk` dump of `ENVIRON`. Read specific keys instead, e.g. `ENVIRON[\"PORT\"]`."
         elif cmd in ("python", "python3"):
+            for match in SHUTIL_RMTREE_RE.finditer(code):
+                if is_protected_worktree_path(match.group(2)):
+                    return (
+                        f"Blocked `shutil.rmtree` on protected worktree path `{match.group(2)}`. "
+                        "Use `bin/worktree down --remove` to tear down worktrees safely."
+                    )
             if PY_ENVIRON_RE.search(code):
                 cleaned = PY_SAFE_ENVIRON_RE.sub("", code)
                 cleaned = PY_IN_ENVIRON_RE.sub("", cleaned)
@@ -526,16 +599,71 @@ def check_inline_env_dump(cmd: str, args: List[str]) -> Optional[str]:
     return None
 
 
+def apply_pg_uri(uri_str: str, host: str, port_str: str) -> Tuple[str, str]:
+    try:
+        parsed = urlparse(uri_str)
+    except ValueError:
+        return host, port_str
+    query = parse_qs(parsed.query)
+    if "hostaddr" in query and query["hostaddr"]:
+        host = query["hostaddr"][0]
+    elif "host" in query and query["host"]:
+        host = query["host"][0]
+    elif parsed.hostname:
+        host = parsed.hostname
+    if "port" in query and query["port"]:
+        port_str = query["port"][0]
+    elif parsed.port is not None:
+        port_str = str(parsed.port)
+    return host, port_str
+
+
+def apply_pg_conninfo(conninfo: str, host: str, port_str: str) -> Tuple[str, str]:
+    hostaddr = ""
+    for key, raw_val in CONNINFO_KV_RE.findall(conninfo):
+        val = raw_val.strip("'\"")
+        k = key.lower()
+        if k == "hostaddr":
+            hostaddr = val
+        elif k == "host":
+            host = val
+        elif k == "port":
+            port_str = val
+    return (hostaddr or host), port_str
+
+
+def configured_shared_pg_port() -> int:
+    cfg_path = os.path.join(os.getcwd(), "config", "worktree.yml")
+    if not os.path.isfile(cfg_path):
+        return 5432
+    try:
+        with open(cfg_path, "r", encoding="utf-8", errors="ignore") as handle:
+            in_postgres = False
+            for line in handle:
+                if re.match(r"^postgres\s*:", line):
+                    in_postgres = True
+                elif re.match(r"^[A-Za-z_]", line):
+                    in_postgres = False
+                elif in_postgres:
+                    m = re.match(r"^\s+shared_port\s*:\s*(\d+)", line)
+                    if m:
+                        return int(m.group(1))
+    except (OSError, ValueError):
+        return 5432
+    return 5432
+
+
 def parse_pg_target(args: List[str], env_vars: Dict[str, str]) -> Tuple[str, int]:
-    """Return (host, port) inferred from CLI flags, connection URI, or env."""
-    host = env_vars.get("PGHOST", "")
+    """Return (host, port) inferred from CLI flags, connection URI, conninfo, or env."""
+    host = env_vars.get("PGHOSTADDR") or env_vars.get("PGHOST", "")
     port_str = env_vars.get("PGPORT", "")
 
     i = 0
     while i < len(args):
         tok = args[i]
         if tok == "--":
-            break
+            i += 1
+            continue
         if tok in ("-p", "--port") and i + 1 < len(args):
             port_str = args[i + 1]
             i += 2
@@ -559,34 +687,41 @@ def parse_pg_target(args: List[str], env_vars: Dict[str, str]) -> Tuple[str, int
         if tok in ("-d", "--dbname") and i + 1 < len(args):
             val = args[i + 1]
             if PG_URI_RE.match(val):
-                m_host = URI_HOST_RE.match(val)
-                m_port = URI_PORT_RE.match(val)
-                if m_host:
-                    host = m_host.group(1)
-                if m_port:
-                    port_str = m_port.group(1)
+                host, port_str = apply_pg_uri(val, host, port_str)
+            elif "=" in val:
+                host, port_str = apply_pg_conninfo(val, host, port_str)
             i += 2
             continue
+        if tok.startswith("--dbname="):
+            val = tok.split("=", 1)[1]
+            if PG_URI_RE.match(val):
+                host, port_str = apply_pg_uri(val, host, port_str)
+            elif "=" in val:
+                host, port_str = apply_pg_conninfo(val, host, port_str)
+            i += 1
+            continue
         if PG_URI_RE.match(tok):
-            m_host = URI_HOST_RE.match(tok)
-            m_port = URI_PORT_RE.match(tok)
-            if m_host:
-                host = m_host.group(1)
-            if m_port:
-                port_str = m_port.group(1)
+            host, port_str = apply_pg_uri(tok, host, port_str)
+        elif "=" in tok and CONNINFO_KV_RE.search(tok):
+            host, port_str = apply_pg_conninfo(tok, host, port_str)
         i += 1
 
     try:
         port = int(port_str) if port_str else 5432
     except ValueError:
         port = 5432
-    return host.lower(), port
+    return host.lower().strip("[]"), port
 
 
 def is_local_shared_pg(host: str, port: int) -> bool:
-    if port != 5432:
+    if port != configured_shared_pg_port():
         return False
-    return host in LOCAL_HOSTS or host.startswith("/")
+    return host in LOCAL_HOSTS or host.startswith("/") or bool(re.match(r"^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$", host))
+
+
+def sql_contains_drop_db(sql: str) -> bool:
+    stripped = SQL_COMMENT_RE.sub(" ", sql)
+    return bool(DROP_DB_SQL_RE.search(stripped))
 
 
 def check_dropdb(args: List[str], env_vars: Dict[str, str]) -> Optional[str]:
@@ -597,24 +732,31 @@ def check_dropdb(args: List[str], env_vars: Dict[str, str]) -> Optional[str]:
     host, port = parse_pg_target(args, env_vars)
     if is_local_shared_pg(host, port):
         return (
-            "Blocked destructive `dropdb` against the shared PostgreSQL server (port 5432). "
+            f"Blocked destructive `dropdb` against the shared PostgreSQL server (port {port}). "
             "Target your worktree port (e.g. `-p 54401`) or set `ALLOW_SHARED_DB_DROP=1` explicitly."
         )
     return None
 
 
-def check_psql(args: List[str], env_vars: Dict[str, str]) -> Optional[str]:
+def check_psql(
+    args: List[str],
+    env_vars: Dict[str, str],
+    here_strings: Optional[List[str]] = None,
+    piped_sql: bool = False,
+) -> Optional[str]:
     if "--help" in args or "--version" in args or "-V" in args:
         return None
     if env_vars.get("ALLOW_SHARED_DB_DROP") == "1":
         return None
 
-    sql_fragments: List[str] = []
+    sql_fragments: List[str] = list(here_strings or [])
+    sql_files: List[str] = []
     i = 0
     while i < len(args):
         tok = args[i]
         if tok == "--":
-            break
+            i += 1
+            continue
         if tok in ("-c", "--command") and i + 1 < len(args):
             sql_fragments.append(args[i + 1])
             i += 2
@@ -627,15 +769,32 @@ def check_psql(args: List[str], env_vars: Dict[str, str]) -> Optional[str]:
             sql_fragments.append(tok[2:])
             i += 1
             continue
+        if tok in ("-f", "--file") and i + 1 < len(args):
+            sql_files.append(args[i + 1])
+            i += 2
+            continue
+        if tok.startswith("--file="):
+            sql_files.append(tok.split("=", 1)[1])
+            i += 1
+            continue
         i += 1
 
-    if not any(DROP_DB_SQL_RE.search(sql) for sql in sql_fragments):
+    for path in sql_files:
+        if path != "-" and os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8", errors="ignore") as handle:
+                    sql_fragments.append(handle.read(65536))
+            except OSError:
+                continue
+
+    has_drop_sql = piped_sql or any(sql_contains_drop_db(sql) for sql in sql_fragments)
+    if not has_drop_sql:
         return None
 
     host, port = parse_pg_target(args, env_vars)
     if is_local_shared_pg(host, port):
         return (
-            "Blocked destructive `DROP DATABASE` against the shared PostgreSQL server (port 5432). "
+            f"Blocked destructive `DROP DATABASE` against the shared PostgreSQL server (port {port}). "
             "Target your worktree port (e.g. `-p 54401`) or set `ALLOW_SHARED_DB_DROP=1` explicitly."
         )
     return None
@@ -656,9 +815,9 @@ def is_protected_worktree_path(raw_path: str) -> bool:
 
     if norm in WORKTREE_STATE_NAMES:
         return True
-    if norm.endswith("/.worktree") or norm.endswith("/.worktree/pg"):
+    if any(norm.endswith(f"/{name}") for name in WORKTREE_STATE_NAMES):
         return True
-    if norm.startswith(".worktree/pg/") or "/.worktree/pg/" in norm:
+    if norm.startswith((".worktree/pg/", ".worktree/redis/")) or "/.worktree/pg/" in norm or "/.worktree/redis/" in norm:
         return True
 
     # Detect linked Git worktree roots on disk via their `.git` gitdir file.
@@ -675,6 +834,17 @@ def is_protected_worktree_path(raw_path: str) -> bool:
 
 
 def check_destructive_fs(cmd: str, args: List[str]) -> Optional[str]:
+    if cmd == "find":
+        if "-delete" in args:
+            roots = [tok for tok in args if not tok.startswith("-") and tok not in ("!", "(", ")")]
+            for target in roots:
+                if is_protected_worktree_path(target):
+                    return (
+                        f"Blocked `find -delete` on protected worktree path `{target}`. "
+                        "Use `bin/worktree down --remove` to tear down worktrees safely."
+                    )
+        return None
+
     positional: List[str] = []
     after_double_dash = False
     for tok in args:
@@ -685,8 +855,8 @@ def check_destructive_fs(cmd: str, args: List[str]) -> Optional[str]:
             continue
         positional.append(tok)
 
-    targets = positional[:-1] if cmd == "mv" and len(positional) >= 2 else positional
-    for target in targets:
+    # Check both source and destination for `mv` (e.g. `mv /tmp/x .worktree`).
+    for target in positional:
         if is_protected_worktree_path(target):
             return (
                 f"Blocked raw `{cmd}` on protected worktree path `{target}`. "
@@ -699,11 +869,12 @@ def inspect_simple_command(
     tokens: List[str],
     exported_env: Dict[str, str],
     depth: int = 0,
+    piped_sql: bool = False,
 ) -> Optional[str]:
     if depth > 4 or not tokens:
         return None
 
-    cmd_tokens, redir_paths = strip_redirections(tokens)
+    cmd_tokens, redir_paths, here_strings = strip_redirections(tokens)
     if not cmd_tokens:
         return None
 
@@ -738,13 +909,18 @@ def inspect_simple_command(
 
     # Unwrap wrapper commands like sudo, command, exec, nohup, time, nice.
     if cmd in WRAPPER_COMMANDS:
+        value_flags = WRAPPER_VALUE_FLAGS.get(cmd, set())
         next_idx = 0
         while next_idx < len(args) and args[next_idx].startswith("-"):
-            if args[next_idx] == "--":
+            tok = args[next_idx]
+            if tok == "--":
                 next_idx += 1
                 break
+            if tok in value_flags and next_idx + 1 < len(args):
+                next_idx += 2
+                continue
             next_idx += 1
-        return inspect_simple_command(args[next_idx:], local_env, depth + 1)
+        return inspect_simple_command(args[next_idx:], local_env, depth + 1, piped_sql=piped_sql)
 
     # Unwrap `env` when used to invoke a command; block bare `env` dumps.
     if cmd == "env":
@@ -754,7 +930,28 @@ def inspect_simple_command(
             if tok == "--":
                 env_idx += 1
                 break
-            if tok in ("-u", "--unset", "-C", "--chdir", "-S", "--split-string"):
+            if tok in ("-S", "--split-string") and env_idx + 1 < len(args):
+                try:
+                    split_tokens = shlex.split(args[env_idx + 1])
+                except ValueError:
+                    split_tokens = args[env_idx + 1].split()
+                reason = inspect_simple_command(split_tokens, local_env, depth + 1, piped_sql=piped_sql)
+                if reason:
+                    return reason
+                env_idx += 2
+                continue
+            if tok.startswith("--split-string="):
+                payload = tok.split("=", 1)[1]
+                try:
+                    split_tokens = shlex.split(payload)
+                except ValueError:
+                    split_tokens = payload.split()
+                reason = inspect_simple_command(split_tokens, local_env, depth + 1, piped_sql=piped_sql)
+                if reason:
+                    return reason
+                env_idx += 1
+                continue
+            if tok in ("-u", "--unset", "-C", "--chdir"):
                 env_idx += 2
                 continue
             if tok.startswith("-") and tok != "-":
@@ -771,7 +968,7 @@ def inspect_simple_command(
                 "Blocked bare `env` dump. Use `printenv <VAR>` for a single variable "
                 "or `env VAR=1 <command>` to scope an override."
             )
-        return inspect_simple_command(args[env_idx:], local_env, depth + 1)
+        return inspect_simple_command(args[env_idx:], local_env, depth + 1, piped_sql=piped_sql)
 
     # Recursively inspect shell `-c "..."` strings.
     if cmd in SHELL_INTERPRETERS:
@@ -826,16 +1023,153 @@ def inspect_simple_command(
         if any(t in ("-h", "--help", "-v", "-V", "--version") for t in args):
             return None
         return f"Blocked `{cmd}` process viewer to avoid leaking command lines."
-    if cmd in ("ruby", "python", "python3", "node"):
-        return check_inline_env_dump(cmd, args)
+    if cmd in ("ruby", "perl", "python", "python3", "node", "awk"):
+        return check_inline_env_dump(cmd, args, local_env, depth)
     if cmd == "dropdb":
         return check_dropdb(args, local_env)
     if cmd == "psql":
-        return check_psql(args, local_env)
-    if cmd in ("rm", "rmdir", "mv", "trash"):
+        return check_psql(args, local_env, here_strings=here_strings, piped_sql=piped_sql)
+    if cmd in ("rm", "rmdir", "mv", "trash", "find"):
         return check_destructive_fs(cmd, args)
 
     return None
+
+
+def split_pipelines(command: str) -> List[List[List[str]]]:
+    """Split a shell command into pipelines of simple tokenized commands."""
+    pipelines: List[List[List[str]]] = []
+    current_pipeline: List[List[str]] = []
+    tokens: List[str] = []
+    buf: List[str] = []
+    in_token = False
+    in_single = False
+    in_double = False
+    i = 0
+    n = len(command)
+
+    def flush_token() -> None:
+        nonlocal in_token
+        if in_token:
+            tokens.append("".join(buf))
+            buf.clear()
+            in_token = False
+
+    def flush_command() -> None:
+        flush_token()
+        if tokens:
+            current_pipeline.append(list(tokens))
+            tokens.clear()
+
+    def flush_pipeline() -> None:
+        flush_command()
+        if current_pipeline:
+            pipelines.append(list(current_pipeline))
+            current_pipeline.clear()
+
+    while i < n:
+        ch = command[i]
+        if in_single:
+            if ch == "'":
+                in_single = False
+            else:
+                buf.append(ch)
+            i += 1
+            continue
+        if in_double:
+            if ch == "\\" and i + 1 < n:
+                nxt = command[i + 1]
+                if nxt in ('"', "\\", "$", "`", "\n"):
+                    if nxt != "\n":
+                        buf.append(nxt)
+                else:
+                    buf.append(ch)
+                    buf.append(nxt)
+                i += 2
+                continue
+            if ch == '"':
+                in_double = False
+            else:
+                buf.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            if command[i + 1] != "\n":
+                buf.append(command[i + 1])
+                in_token = True
+            i += 2
+            continue
+        if ch == "'":
+            in_single = True
+            in_token = True
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            in_token = True
+            i += 1
+            continue
+        if ch == "#" and not in_token:
+            while i < n and command[i] != "\n":
+                i += 1
+            continue
+        if ch in (" ", "\t", "\r"):
+            flush_token()
+            i += 1
+            continue
+        if ch in (";", "\n"):
+            flush_pipeline()
+            i += 1
+            continue
+        if ch == "|" and (i + 1 >= n or command[i + 1] != "|"):
+            flush_command()
+            i += 1
+            continue
+        if ch in ("|", "&"):
+            if ch == "&" and i + 1 < n and command[i + 1] == ">":
+                flush_token()
+                i += 2
+                continue
+            if ch == "&" and in_token and buf and buf[-1] == ">":
+                buf.append(ch)
+                i += 1
+                continue
+            if i + 1 < n and command[i + 1] == ch:
+                flush_pipeline()
+                i += 2
+                continue
+            flush_pipeline()
+            i += 1
+            continue
+        if ch in ("(", ")"):
+            flush_pipeline()
+            i += 1
+            continue
+        if ch in ("<", ">"):
+            if not (in_token and "".join(buf).isdigit()):
+                flush_token()
+            else:
+                buf.clear()
+                in_token = False
+            if i + 1 < n and command[i + 1] == ch:
+                if ch == "<" and i + 2 < n and command[i + 2] == "<":
+                    tokens.append("<<<")
+                    i += 3
+                else:
+                    tokens.append(ch + ch)
+                    i += 2
+            elif i + 1 < n and command[i + 1] == "&":
+                tokens.append(ch + "&")
+                i += 2
+            else:
+                tokens.append(ch)
+                i += 1
+            continue
+        buf.append(ch)
+        in_token = True
+        i += 1
+
+    flush_pipeline()
+    return pipelines
 
 
 def inspect_command(
@@ -853,10 +1187,15 @@ def inspect_command(
         if reason:
             return reason
 
-    for tokens in split_commands(command):
-        reason = inspect_simple_command(tokens, env_state, depth)
-        if reason:
-            return reason
+    for pipeline in split_pipelines(command):
+        upstream_has_drop = False
+        for stage_idx, tokens in enumerate(pipeline):
+            piped_sql = stage_idx > 0 and upstream_has_drop
+            reason = inspect_simple_command(tokens, env_state, depth, piped_sql=piped_sql)
+            if reason:
+                return reason
+            if sql_contains_drop_db(" ".join(tokens)):
+                upstream_has_drop = True
 
     return None
 

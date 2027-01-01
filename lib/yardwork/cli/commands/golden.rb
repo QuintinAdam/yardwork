@@ -12,7 +12,7 @@ module Yardwork
               from_schema = true
             end
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           golden = GoldenCluster.new(repo: repo, config: config, toolchain: toolchain)
           result = golden.build(from_schema: from_schema)

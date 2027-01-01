@@ -3,6 +3,7 @@
 require "fileutils"
 require "json"
 require "pathname"
+require "securerandom"
 require_relative "errors"
 
 module Yardwork
@@ -151,8 +152,7 @@ module Yardwork
       end
 
       FileUtils.mkdir_p(File.dirname(dest))
-      File.binwrite(dest, src_bytes)
-      File.chmod(src_mode, dest)
+      atomic_write(dest, src_bytes, mode: src_mode)
       @report[:installed] << rel
     end
 
@@ -168,8 +168,17 @@ module Yardwork
       end
 
       FileUtils.mkdir_p(File.dirname(dest_file))
-      File.write(dest_file, "#{JSON.pretty_generate(existing_data)}\n")
+      atomic_write(dest_file, "#{JSON.pretty_generate(existing_data)}\n")
       @report[:hooks_updated] << rel
+    end
+
+    def atomic_write(dest, bytes, mode: nil)
+      tmp_path = "#{dest}.tmp.#{Process.pid}.#{SecureRandom.hex(4)}"
+      File.binwrite(tmp_path, bytes)
+      File.chmod(mode, tmp_path) if mode
+      File.rename(tmp_path, dest)
+    ensure
+      FileUtils.rm_f(tmp_path) if tmp_path && File.exist?(tmp_path)
     end
 
     def read_json_object(path)
@@ -198,7 +207,12 @@ module Yardwork
 
       changed = false
       incoming_hooks.each do |event_name, entries|
-        event_list = Array(target_hooks[event_name])
+        raw_list = target_hooks[event_name]
+        if !raw_list.nil? && !raw_list.is_a?(Array)
+          raise Yardwork::ConfigError, "Expected 'hooks.#{event_name}' to be a JSON array, got #{raw_list.class}."
+        end
+
+        event_list = raw_list ? raw_list.dup : []
         entries.each do |entry|
           next if hook_entry_present?(event_list, entry)
 

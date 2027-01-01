@@ -62,6 +62,13 @@ module Yardwork
         130
       rescue Errno::EPIPE
         Errors::EXIT_OK
+      rescue StandardError => e
+        if ENV["YARDWORK_DEBUG"] == "1"
+          @stderr.puts("yardwork: #{e.class}: #{e.message}\n#{Array(e.backtrace).join("\n")}")
+        else
+          @stderr.puts("yardwork: #{e.message} (set YARDWORK_DEBUG=1 for backtrace)")
+        end
+        Errors::EXIT_ERROR
       end
 
       private
@@ -96,7 +103,8 @@ module Yardwork
             env [--format sh|fish|json]                  Print shell exports for the current worktree
             prune                                        Stop orphaned PG/Redis & clear stale locks
             down [--remove [--force]]                    Stop services and tear down worktree state
-            install-skill [--agent ...] [--with-hooks]   Install AI agent skill & optional safety hooks
+            install-skill [--agent ...] [--with-hooks] [--force]
+                                                         Install AI agent skill & optional safety hooks
 
           Options:
             -h, --help                                   Show this help message

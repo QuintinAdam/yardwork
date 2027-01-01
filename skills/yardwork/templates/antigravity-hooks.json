@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \".agents/skills/yardwork/hooks/yardwork_safety_hook.py\""
+            "command": "python3 \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/skills/yardwork/hooks/yardwork_safety_hook.py\""
           }
         ]
       }

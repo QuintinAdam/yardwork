@@ -89,11 +89,7 @@ module Yardwork
     end
 
     def self.detect_schema_format(root)
-      if File.file?(File.join(root, "db", "structure.sql"))
-        "structure_sql"
-      else
-        "schema_rb"
-      end
+      File.file?(File.join(root, "db", "structure.sql")) ? "structure_sql" : "schema_rb"
     end
 
     def self.redis_in_gemfile?(root)
@@ -158,20 +154,32 @@ module Yardwork
 
     def self.validate_postgres!(pg_config)
       raise ConfigError, "'postgres' must be a mapping." unless pg_config.is_a?(Hash)
+      raise ConfigError, "'postgres.shared_port' must be 1..65535." unless valid_port?(pg_config["shared_port"])
 
-      shared = pg_config["shared_port"]
-      raise ConfigError, "'postgres.shared_port' must be an Integer." unless shared.is_a?(Integer)
-
-      return if pg_config["config"].is_a?(Hash)
-
-      raise ConfigError, "'postgres.config' must be a mapping."
+      %w[dev_database test_database].each do |key|
+        val = pg_config[key]
+        raise ConfigError, "'postgres.#{key}' must be a non-empty String." unless val.is_a?(String) && !val.empty?
+      end
+      unless pg_config["permanent_shared_databases"].is_a?(Array) &&
+             pg_config["permanent_shared_databases"].all?(String)
+        raise ConfigError, "'postgres.permanent_shared_databases' must be an Array of Strings."
+      end
+      raise ConfigError, "'postgres.config' must be a mapping." unless pg_config["config"].is_a?(Hash)
     end
+
+    def self.valid_port?(value) = value.is_a?(Integer) && value.between?(1, 65_535)
 
     def self.validate_collections!(data)
       raise ConfigError, "'copy_files' must be an Array." unless data["copy_files"].is_a?(Array)
-      raise ConfigError, "'hooks' must be a mapping." unless data["hooks"].is_a?(Hash)
-      raise ConfigError, "'guards' must be a mapping." unless data["guards"].is_a?(Hash)
-      raise ConfigError, "'env' must be a mapping." unless data["env"].is_a?(Hash)
+
+      %w[hooks guards env].each { |k| raise ConfigError, "'#{k}' must be a mapping." unless data[k].is_a?(Hash) }
+      %w[after_up before_down].each do |k|
+        list = data["hooks"].fetch(k, [])
+        raise ConfigError, "'hooks.#{k}' must be an Array of Strings." unless list.is_a?(Array) && list.all?(String)
+      end
+      %w[defaults overrides switches].each do |k|
+        raise ConfigError, "'env.#{k}' must be a mapping." unless data["env"].fetch(k, {}).is_a?(Hash)
+      end
     end
 
     def self.deep_merge(base, override)
@@ -250,7 +258,15 @@ module Yardwork
       return File.expand_path(configured) if configured && configured != "auto"
 
       xdg = ENV.fetch("XDG_DATA_HOME", nil)
-      base = xdg && !xdg.empty? ? xdg : File.join(Dir.home, ".local", "share")
+      home = ENV.fetch("HOME", nil) # rubocop:disable Style/EnvHome
+      base = if xdg && !xdg.empty?
+               xdg
+             elsif home && !home.empty?
+               File.join(home, ".local", "share")
+             else
+               raise PrerequisiteError,
+                     "HOME (or XDG_DATA_HOME / YARDWORK_GOLDEN_HOME) must be set to locate the golden cluster."
+             end
       File.join(base, app_name, "golden-pg")
     end
 

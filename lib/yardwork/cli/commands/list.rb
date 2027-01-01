@@ -12,7 +12,7 @@ module Yardwork
             opts.banner = "Usage: yardwork list [--json]"
             opts.on("--json", "Output JSON listing") { json_output = true }
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           report = collect_list
           if json_output
@@ -40,15 +40,15 @@ module Yardwork
         def summarize_worktree(worktree)
           env_path = File.join(worktree.path, ".worktree", "env")
           env = File.file?(env_path) ? EnvFile.new(env_path).read : {}
-          pg_port = env["WORKTREE_PG_PORT"]&.to_i
-          redis_port = env["WORKTREE_REDIS_PORT"]&.to_i
+          pg_port = parse_port(env["WORKTREE_PG_PORT"])
+          redis_port = parse_port(env["WORKTREE_REDIS_PORT"])
 
           {
             path: worktree.path,
             branch: worktree.branch || (worktree.detached ? "detached" : nil),
             main: GitRepo.canonical(worktree.path) == repo.main_root,
-            slot: env["WORKTREE_SLOT"]&.to_i,
-            rails_port: env["PORT"]&.to_i,
+            slot: parse_slot(env["WORKTREE_SLOT"]),
+            rails_port: parse_port(env["PORT"]),
             initialized: !env.empty?,
             postgres: pg_status_for(worktree.path, pg_port),
             redis: redis_status_for(worktree.path, redis_port)
@@ -94,7 +94,7 @@ module Yardwork
         def rails_port_label(worktree)
           return worktree[:rails_port].to_s if worktree[:rails_port]
 
-          worktree[:main] ? config.rails_port_base.to_s : "-"
+          "-"
         end
 
         def print_table_row(cols, widths)
@@ -105,7 +105,7 @@ module Yardwork
         end
 
         def shorten_home(path)
-          home = Dir.home
+          home = ENV.fetch("HOME", "")
           return path if home.empty? || !path.start_with?("#{home}/")
 
           "~#{path.delete_prefix(home)}"

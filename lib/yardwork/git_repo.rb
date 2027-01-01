@@ -109,7 +109,7 @@ module Yardwork
     def self.canonical(path)
       expanded = File.expand_path(path)
       File.realpath(expanded)
-    rescue Errno::ENOENT
+    rescue Errno::ENOENT, Errno::EACCES, Errno::ELOOP
       expanded
     end
 
@@ -121,7 +121,8 @@ module Yardwork
 
     def resolve_main_root
       listed = worktree_list
-      return canonical(listed.first.path) unless listed.empty?
+      non_bare = listed.find { |wt| !wt.bare }
+      return canonical(non_bare.path) if non_bare
 
       File.basename(@common_dir) == ".git" ? canonical(File.dirname(@common_dir)) : @root
     end

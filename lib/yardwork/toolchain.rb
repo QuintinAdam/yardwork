@@ -4,7 +4,7 @@ require "open3"
 
 module Yardwork
   class Toolchain
-    PG_VERSIONS = [18, 17, 16].freeze
+    PG_VERSIONS = [18, 17, 16, 15, 14].freeze
     PG_SEARCH_DIRS = [
       *PG_VERSIONS.map { |v| "/opt/homebrew/opt/postgresql@#{v}/bin" },
       *PG_VERSIONS.map { |v| "/usr/local/opt/postgresql@#{v}/bin" },
@@ -25,11 +25,10 @@ module Yardwork
 
     def pg_tool(name)
       dir = pg_bin_dir
-      if dir
-        candidate = File.join(dir, name)
-        return candidate if File.executable?(candidate)
-      end
-      find_in_path(name)
+      return nil unless dir
+
+      candidate = File.join(dir, name)
+      File.executable?(candidate) ? candidate : nil
     end
 
     def pg_tool!(name)
@@ -37,7 +36,8 @@ module Yardwork
       return path if path
 
       raise PrerequisiteError,
-            "PostgreSQL tool '#{name}' not found. Install PostgreSQL 16/17/18 or set WORKTREE_PG_BIN."
+            "PostgreSQL tool '#{name}' not found (dir: #{pg_bin_dir || "none"}). " \
+            "Install PostgreSQL 14–18 or set WORKTREE_PG_BIN."
     end
 
     def pg_version
@@ -107,13 +107,14 @@ module Yardwork
       cfg_dir = @config&.postgres_bin_dir
       return cfg_dir if cfg_dir && cfg_dir != "auto" && valid_pg_bin_dir?(cfg_dir)
 
+      # Prefer an active complete PostgreSQL toolchain in PATH before scanning system directories.
+      pg_ctl = find_in_path("pg_ctl")
+      path_dir = pg_ctl ? File.dirname(pg_ctl) : nil
+      return path_dir if valid_pg_bin_dir?(path_dir)
+
       nix_profile = File.join(ENV.fetch("HOME", ""), ".nix-profile", "bin")
       search = [*PG_SEARCH_DIRS, nix_profile]
-      found = search.find { |dir| valid_pg_bin_dir?(dir) }
-      return found if found
-
-      pg_ctl = find_in_path("pg_ctl")
-      pg_ctl ? File.dirname(pg_ctl) : nil
+      search.find { |dir| valid_pg_bin_dir?(dir) }
     end
 
     def valid_pg_bin_dir?(dir)
@@ -125,7 +126,7 @@ module Yardwork
     def version_file?
       return false unless @repo_root
 
-      File.file?(File.join(@repo_root, ".tool-versions")) || File.file?(File.join(@repo_root, ".ruby-version"))
+      %w[.tool-versions .ruby-version mise.toml .mise.toml].any? { |f| File.file?(File.join(@repo_root, f)) }
     end
 
     def find_in_path(executable)

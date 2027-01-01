@@ -10,7 +10,36 @@ resolve_repo_root() {
 
   local script_dir=""
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-  (cd "$script_dir/../../.." && pwd -P)
+  (cd "$script_dir/../../../.." && pwd -P)
+}
+
+find_pg_isready() {
+  if command -v pg_isready >/dev/null 2>&1; then
+    command -v pg_isready
+    return 0
+  fi
+
+  local candidate=""
+  for candidate in \
+    /opt/homebrew/opt/postgresql@18/bin/pg_isready \
+    /opt/homebrew/opt/postgresql@17/bin/pg_isready \
+    /opt/homebrew/opt/postgresql@16/bin/pg_isready \
+    /opt/homebrew/opt/postgresql@15/bin/pg_isready \
+    /opt/homebrew/opt/postgresql@14/bin/pg_isready \
+    /usr/local/opt/postgresql@18/bin/pg_isready \
+    /usr/local/opt/postgresql@17/bin/pg_isready \
+    /usr/local/opt/postgresql@16/bin/pg_isready \
+    /usr/lib/postgresql/18/bin/pg_isready \
+    /usr/lib/postgresql/17/bin/pg_isready \
+    /usr/lib/postgresql/16/bin/pg_isready \
+    /nix/var/nix/profiles/default/bin/pg_isready; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+
+  return 1
 }
 
 read_env_value() {
@@ -61,12 +90,13 @@ ENV_FILE="$REPO_ROOT/.worktree/env"
 needs_up=1
 
 if [[ -f "$ENV_FILE" ]]; then
-  pg_port="$(read_env_value "$ENV_FILE" "PGPORT" || true)"
+  pg_port="$(read_env_value "$ENV_FILE" "WORKTREE_PG_PORT" || read_env_value "$ENV_FILE" "PGPORT" || true)"
   pg_host="$(read_env_value "$ENV_FILE" "PGHOST" || true)"
   [[ -n "$pg_host" ]] || pg_host="127.0.0.1"
+  pg_isready_bin="$(find_pg_isready || true)"
 
-  if [[ -n "$pg_port" ]] && command -v pg_isready >/dev/null 2>&1; then
-    if pg_isready -h "$pg_host" -p "$pg_port" >/dev/null 2>&1; then
+  if [[ -n "$pg_port" && -n "$pg_isready_bin" ]]; then
+    if "$pg_isready_bin" -h "$pg_host" -p "$pg_port" >/dev/null 2>&1; then
       needs_up=0
     fi
   fi

@@ -12,7 +12,7 @@ module Yardwork
             opts.banner = "Usage: yardwork doctor [--json]"
             opts.on("--json", "Output JSON report") { json_output = true }
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           report = Yardwork::Doctor.new(repo: repo, config: config, toolchain: toolchain).run
           if json_output

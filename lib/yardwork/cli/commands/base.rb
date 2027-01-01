@@ -54,9 +54,25 @@ module Yardwork
         end
 
         def parse_options!(parser)
+          help_requested = false
+          parser.on_tail("-h", "--help", "Show help") { help_requested = true }
           parser.parse!(@argv)
+          return false unless help_requested
+
+          print_line(parser.to_s)
+          true
         rescue OptionParser::ParseError => e
           raise UsageError, e.message
+        end
+
+        def parse_port(value)
+          raw = value.to_s.strip
+          raw.match?(/\A\d+\z/) && raw.to_i.positive? ? raw.to_i : nil
+        end
+
+        def parse_slot(value)
+          raw = value.to_s.strip
+          raw.match?(/\A\d+\z/) ? raw.to_i : nil
         end
 
         def print_line(text = "")
@@ -78,10 +94,11 @@ module Yardwork
         def run_hooks!(hook_list, env: {})
           hook_list.each do |cmd|
             full_env = toolchain.augmented_env(env)
-            _out, err, status = Open3.capture3(full_env, cmd, chdir: repo.root)
+            out, err, status = Open3.capture3(full_env, cmd, chdir: repo.root)
             next if status.success?
 
-            raise Error, "Hook failed (#{cmd}): #{err.strip}"
+            detail = format_cmd_failure(out, err)
+            raise Error, "Hook failed (#{cmd}): #{detail}"
           end
         end
 
@@ -91,13 +108,22 @@ module Yardwork
           with_preserved_schema do
             migrate_env = toolchain.augmented_env(env)
             cmd = %w[bundle exec rails db:migrate]
-            _out, err, status = Open3.capture3(migrate_env, *cmd, chdir: repo.root)
-            raise Error, "Development migrate failed: #{err.strip}" unless status.success?
+            out, err, status = Open3.capture3(migrate_env, *cmd, chdir: repo.root)
+            raise Error, "Development migrate failed: #{format_cmd_failure(out, err)}" unless status.success?
 
             test_env = migrate_env.merge("RAILS_ENV" => "test")
-            _out, err, status = Open3.capture3(test_env, *cmd, chdir: repo.root)
-            raise Error, "Test migrate failed: #{err.strip}" unless status.success?
+            out, err, status = Open3.capture3(test_env, *cmd, chdir: repo.root)
+            raise Error, "Test migrate failed: #{format_cmd_failure(out, err)}" unless status.success?
           end
+        end
+
+        def format_cmd_failure(stdout, stderr)
+          err = stderr.to_s.strip
+          out = stdout.to_s.strip
+          return out if err.empty?
+          return err if out.empty?
+
+          "#{err}\n#{out}"
         end
 
         def with_preserved_schema
@@ -118,7 +144,9 @@ module Yardwork
         end
 
         def restore_files(snapshot)
-          snapshot.each { |path, bytes| File.binwrite(path, bytes) }
+          snapshot.each do |path, bytes|
+            File.binwrite(path, bytes) unless File.exist?(path) && File.binread(path) == bytes
+          end
         end
       end
     end

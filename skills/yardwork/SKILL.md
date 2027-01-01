@@ -41,7 +41,7 @@ Every port in a URL or log identifies the owning worktree:
 
 | Slot | Checkout | Rails | PostgreSQL | Redis |
 | --- | --- | --- | --- | --- |
-| `0` | Main checkout | `4000` | `54400` (optional test-only) | `6400` |
+| `0` | Main checkout | shared | `54400` (optional test-only) | shared |
 | `N` (`1..N`) | Linked worktree | `4000+N` | `54400+N` | `6400+N` |
 
 Custom ports configured under `ports.custom` follow the same `base + N` offset.

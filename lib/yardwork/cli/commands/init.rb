@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "yaml"
 
 module Yardwork
   module CLI
@@ -12,15 +13,21 @@ module Yardwork
             opts.banner = "Usage: yardwork init [--force]"
             opts.on("--force", "Overwrite existing config/worktree.yml") { force = true }
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           config_path = File.join(repo.root, "config", "worktree.yml")
           if File.file?(config_path) && !force
             raise GuardError, "#{config_path} already exists. Pass --force to overwrite."
           end
 
+          if repo.linked?
+            print_error("yardwork: warning: running `init` inside a linked worktree (#{repo.root}); " \
+                        "normally run from main checkout (#{repo.main_root}).")
+          end
+
           FileUtils.mkdir_p(File.dirname(config_path))
-          File.write(config_path, Config.default_yaml(repo.root))
+          yaml = YAML.dump(Config.defaults_for(repo.root))
+          File.write(config_path, yaml)
           ensure_gitignore_entry!
           print_line("Wrote #{config_path}")
           Errors::EXIT_OK

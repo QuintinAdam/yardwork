@@ -12,7 +12,7 @@ module Yardwork
             opts.banner = "Usage: yardwork status [--json]"
             opts.on("--json", "Output JSON status") { json_output = true }
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           data = collect_status
           if json_output
@@ -27,15 +27,15 @@ module Yardwork
 
         def collect_status
           env = worktree_env_file.read
-          pg_port = env["WORKTREE_PG_PORT"]&.to_i
-          redis_port = env["WORKTREE_REDIS_PORT"]&.to_i
+          pg_port = parse_port(env["WORKTREE_PG_PORT"])
+          redis_port = parse_port(env["WORKTREE_REDIS_PORT"])
 
           {
             worktree: repo.root,
             branch: repo.current_branch,
             main: repo.main?,
             initialized: !env.empty?,
-            slot: env["WORKTREE_SLOT"]&.to_i,
+            slot: parse_slot(env["WORKTREE_SLOT"]),
             cow_strategy: CopyOnWrite.strategy.to_s,
             ports: collect_ports(env),
             postgres: pg_port ? postgres_adapter(port: pg_port).status : nil,

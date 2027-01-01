@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "pathname"
 require "rails/generators"
 
 module Yardwork
@@ -11,6 +12,8 @@ module Yardwork
 
       class_option :with_skill, type: :boolean, default: false,
                                 desc: "Install bundled AI agent skill pack"
+      class_option :with_hooks, type: :boolean, default: false,
+                                desc: "Install PreToolUse safety hooks alongside --with-skill"
       class_option :agent, type: :string, default: "all",
                            desc: "Target AI agent for --with-skill (all, claude, antigravity, codex, cursor)"
       class_option :skip_boot, type: :boolean, default: false,
@@ -55,8 +58,8 @@ module Yardwork
 
         if content.include?("Bundler.require")
           inject_into_file "config/boot.rb", "#{boot_line}\n", before: /Bundler\.require/
-        elsif content.include?('require "bundler/setup"')
-          inject_into_file "config/boot.rb", "\n#{boot_line}\n", after: %r{require "bundler/setup".*\n?}
+        elsif content.match?(%r{require\s+["']bundler/setup["']})
+          inject_into_file "config/boot.rb", "\n#{boot_line}\n", after: %r{require\s+["']bundler/setup["'].*\n?}
         else
           prefix = content.empty? || content.end_with?("\n") ? "" : "\n"
           append_to_file "config/boot.rb", "#{prefix}#{boot_line}\n"
@@ -66,8 +69,13 @@ module Yardwork
       def install_agent_skill
         return unless options[:with_skill]
 
-        report = Yardwork::SkillInstaller.install(destination_root, agent: options[:agent])
+        report = Yardwork::SkillInstaller.install(
+          destination_root,
+          agent: options[:agent],
+          with_hooks: options[:with_hooks]
+        )
         Array(report[:installed]).each { |path| say_status :skill, path, :green }
+        Array(report[:hooks_updated]).each { |path| say_status :hooks, path, :green }
       end
 
       def print_next_steps
@@ -75,11 +83,13 @@ module Yardwork
         say "Yardwork installed for #{app_name}!", :green
         say ""
         say "Next steps:"
-        say "  1. Wire config/database.yml:"
+        say "  1. Wire config/database.yml (explicit DATABASE_URL wins; falls back on main checkout):"
         say "       development:"
-        say '         url: <%= ENV["DEV_DATABASE_URL"] %>'
+        say "         url: <%= ENV[\"DATABASE_URL\"] || ENV.fetch(\"DEV_DATABASE_URL\", " \
+            "\"postgres://127.0.0.1:5432/#{app_name}_development\") %>"
         say "       test:"
-        say '         url: <%= ENV["TEST_DATABASE_URL"] %>'
+        say "         url: <%= ENV[\"DATABASE_URL\"] || ENV.fetch(\"TEST_DATABASE_URL\", " \
+            "\"postgres://127.0.0.1:5432/#{app_name}_test\") %>"
         say ""
         say "  2. Verify prerequisites and build your golden cluster:"
         say "       #{options[:binstub]} doctor && #{options[:binstub]} golden"
@@ -114,9 +124,10 @@ module Yardwork
       end
 
       def gemfile_relative_path
-        depth = options[:binstub].to_s.split("/").length - 1
-        depth = 1 if depth < 1
-        "#{"../" * depth}Gemfile"
+        root_path = Pathname.new(destination_root).expand_path
+        binstub_dir = Pathname.new(options[:binstub].to_s).expand_path(root_path).dirname
+        gemfile_path = root_path.join("Gemfile")
+        gemfile_path.relative_path_from(binstub_dir).to_s
       end
 
       def detect_app_name

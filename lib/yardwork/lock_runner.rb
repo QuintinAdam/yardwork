@@ -27,13 +27,21 @@ module Yardwork
       end
     end
 
+    def self.status_exit_code(status)
+      return 1 unless status
+      return status.exitstatus if status.exitstatus
+      return 128 + status.termsig if status.termsig
+
+      1
+    end
+
     def run(command, env: {}, chdir: nil)
       raise UsageError, "No command given to exec." if command.nil? || command.empty?
 
       with_lock do
         options = chdir ? { chdir: chdir } : {}
         system(env, *command, **options)
-        $CHILD_STATUS ? $CHILD_STATUS.exitstatus || 1 : 1
+        self.class.status_exit_code($CHILD_STATUS)
       end
     end
   end

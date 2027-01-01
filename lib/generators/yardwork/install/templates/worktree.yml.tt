@@ -12,7 +12,7 @@ ports:
   custom: {}
 
 postgres:
-  bin_dir: <%= pg_bin_dir.inspect %>
+  bin_dir: auto
   shared_port: 5432
   golden_dir: auto
   dev_database: <%= app_name %>_development

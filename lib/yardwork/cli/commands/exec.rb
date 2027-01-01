@@ -21,16 +21,38 @@ module Yardwork
 
           raise UsageError, "Usage: yardwork exec [--lock] -- <command...>" if cmd.empty?
 
-          env = toolchain.augmented_env(worktree_env_file.read)
+          loaded_env = filter_env_for_switches(worktree_env_file.read)
+          if loaded_env.empty? && repo.linked? && config.guard?("require_isolation_in_worktrees") &&
+             ENV["WORKTREE_SHARED_DB"] != "1" && ENV["DATABASE_URL"].to_s.empty?
+            raise GuardError,
+                  "Worktree is not initialized. Run `bin/worktree up` first " \
+                  "(or set WORKTREE_SHARED_DB=1 / DATABASE_URL)."
+          end
+
+          env = toolchain.augmented_env(loaded_env)
+          env["PATH"] = loaded_env["PATH"] if loaded_env["PATH"] && !loaded_env["PATH"].empty?
           if use_lock
             LockRunner.for_worktree(repo.root).run(cmd, env: env, chdir: repo.root)
           else
             system(env, *cmd, chdir: repo.root)
-            $CHILD_STATUS ? $CHILD_STATUS.exitstatus || 1 : 1
+            LockRunner.status_exit_code($CHILD_STATUS)
           end
         end
 
         private
+
+        def filter_env_for_switches(values)
+          skipped = Set.new
+          config.env_switches.each do |switch_key, target_keys|
+            Array(target_keys).each { |k| skipped << k.to_s } if ENV[switch_key.to_s] == "1"
+          end
+          values.each_with_object({}) do |(key, value), acc|
+            next if skipped.include?(key)
+            next if key.end_with?("_URL") && Rails::WorktreeEnv.localhost_url?(ENV.fetch(key, nil))
+
+            acc[key] = value
+          end
+        end
 
         def extract_command_with_flags
           args = @argv.dup

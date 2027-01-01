@@ -8,7 +8,7 @@ module Yardwork
           parser = OptionParser.new do |opts|
             opts.banner = "Usage: yardwork migrate"
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           env = worktree_env_file.read
           raise GuardError, "Worktree is not initialized. Run `yardwork up` first." if env.empty?

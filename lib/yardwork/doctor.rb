@@ -8,6 +8,8 @@ module Yardwork
       end
     end
 
+    REQUIRED_PG_TOOLS = %w[pg_ctl initdb psql createdb dropdb pg_dump pg_restore vacuumdb pg_isready].freeze
+
     attr_reader :repo, :config, :toolchain
 
     def initialize(repo:, config:, toolchain: nil)
@@ -42,11 +44,13 @@ module Yardwork
     def check_postgres
       ver = @toolchain.pg_version
       dir = @toolchain.pg_bin_dir
-      if ver && dir
-        Check.new(name: "postgres", status: "ok", detail: "#{ver} (#{dir})", required: true)
-      else
-        Check.new(name: "postgres", status: "fail", detail: "PostgreSQL binaries not found", required: true)
+      unless ver && dir
+        return Check.new(name: "postgres", status: "fail", detail: "PostgreSQL binaries not found", required: true)
       end
+
+      missing = REQUIRED_PG_TOOLS.reject { |tool| @toolchain.pg_tool(tool) }
+      detail = missing.empty? ? "#{ver} (#{dir})" : "#{ver} (#{dir}) missing: #{missing.join(", ")}"
+      Check.new(name: "postgres", status: missing.empty? ? "ok" : "fail", detail: detail, required: true)
     end
 
     def check_cow
@@ -78,7 +82,13 @@ module Yardwork
                          required: false)
       end
 
-      status = info[:free] > 2 ? "ok" : "warn"
+      status = if info[:free] < 1
+                 "fail"
+               elsif info[:free] <= 2
+                 "warn"
+               else
+                 "ok"
+               end
       Check.new(name: "sysv_shm", status: status, detail: "#{info[:used]}/#{info[:max]} used (#{info[:free]} free)",
                 required: false)
     end
@@ -90,24 +100,47 @@ module Yardwork
                          required: false)
       end
 
-      Check.new(name: "open_files", status: "ok", detail: "#{info[:used]}/#{info[:max]} used", required: false)
+      ratio = info[:max].positive? ? info[:used].to_f / info[:max] : 0.0
+      status = ratio >= 0.9 ? "warn" : "ok"
+      Check.new(name: "open_files", status: status, detail: "#{info[:used]}/#{info[:max]} used", required: false)
     end
 
     def check_golden
       golden = GoldenCluster.new(repo: @repo, config: @config, toolchain: @toolchain)
-      if golden.exists?
-        built = golden.metadata["built_at"] || "unknown"
-        Check.new(name: "golden_cluster", status: "ok", detail: "#{golden.dir} (built #{built})", required: false)
-      else
-        Check.new(name: "golden_cluster", status: "warn", detail: "missing at #{golden.dir} — run `yardwork golden`",
-                  required: false)
+      unless golden.exists?
+        return Check.new(name: "golden_cluster", status: "warn",
+                         detail: "missing at #{golden.dir} — run `yardwork golden`", required: false)
       end
+
+      golden_ver = read_major_pg_version(File.join(golden.dir, "PG_VERSION"))
+      tool_ver = read_major_pg_version_from_string(@toolchain.pg_version)
+      if golden_ver && tool_ver && golden_ver != tool_ver
+        return Check.new(name: "golden_cluster", status: "warn",
+                         detail: "PG major mismatch (golden=#{golden_ver}, toolchain=#{tool_ver}) — " \
+                                 "rebuild with `yardwork golden`",
+                         required: false)
+      end
+
+      built = golden.metadata["built_at"] || "unknown"
+      Check.new(name: "golden_cluster", status: "ok", detail: "#{golden.dir} (built #{built})", required: false)
+    end
+
+    def read_major_pg_version(path)
+      return nil unless File.file?(path)
+
+      File.read(path).strip[/\A\d+/]
+    rescue Errno::ENOENT
+      nil
+    end
+
+    def read_major_pg_version_from_string(version_string)
+      version_string.to_s[/(\d+)/, 1]
     end
 
     def check_rails_boot
       boot_path = File.join(@repo.root, "config", "boot.rb")
-      content = File.file?(boot_path) ? File.read(boot_path) : ""
-      if content.include?("yardwork/rails/boot")
+      lines = active_code_lines(boot_path)
+      if lines.any? { |line| line.include?("yardwork/rails/boot") }
         Check.new(name: "rails_boot", status: "ok", detail: 'config/boot.rb loads require "yardwork/rails/boot"',
                   required: false)
       else
@@ -120,17 +153,28 @@ module Yardwork
 
     def check_database_yml
       db_yml = File.join(@repo.root, "config", "database.yml")
-      content = File.file?(db_yml) ? File.read(db_yml) : ""
-      missing = %w[DEV_DATABASE_URL TEST_DATABASE_URL].reject { |key| content.include?(key) }
+      lines = active_code_lines(db_yml)
+      missing = %w[DEV_DATABASE_URL TEST_DATABASE_URL].reject { |key| lines.any? { |line| line.include?(key) } }
       if missing.empty?
         Check.new(name: "database_yml", status: "ok",
                   detail: "config/database.yml references DEV_DATABASE_URL and TEST_DATABASE_URL", required: false)
       else
+        dev_db = @config.dev_database
+        test_db = @config.test_database
         Check.new(name: "database_yml", status: "warn",
                   detail: "config/database.yml missing #{missing.join(", ")} — add " \
-                          'url: <%= ENV["DEV_DATABASE_URL"] %> / ENV["TEST_DATABASE_URL"]',
+                          "url: <%= ENV[\"DATABASE_URL\"] || ENV.fetch(\"DEV_DATABASE_URL\", " \
+                          "\"postgres://127.0.0.1:#{@config.shared_port}/#{dev_db}\") %> and " \
+                          "ENV.fetch(\"TEST_DATABASE_URL\", " \
+                          "\"postgres://127.0.0.1:#{@config.shared_port}/#{test_db}\")",
                   required: false)
       end
+    end
+
+    def active_code_lines(path)
+      return [] unless File.file?(path)
+
+      File.readlines(path).map(&:strip).reject { |line| line.empty? || line.start_with?("#") }
     end
   end
 end

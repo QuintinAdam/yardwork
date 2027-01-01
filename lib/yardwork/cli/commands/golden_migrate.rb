@@ -12,7 +12,7 @@ module Yardwork
             opts.on("--base REF", "Reference branch to check divergence against") { |ref| base_ref = ref }
             opts.on("--allow-diverged", "Allow migrating when HEAD has diverged from base") { allow_diverged = true }
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           golden = GoldenCluster.new(repo: repo, config: config, toolchain: toolchain)
           result = golden.migrate(base_ref: base_ref, allow_diverged: allow_diverged)

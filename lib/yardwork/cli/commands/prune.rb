@@ -8,7 +8,7 @@ module Yardwork
           parser = OptionParser.new do |opts|
             opts.banner = "Usage: yardwork prune"
           end
-          parse_options!(parser)
+          return Errors::EXIT_OK if parse_options!(parser)
 
           allocator = SlotAllocator.new(repo: repo, config: config, toolchain: toolchain)
           cleared_lock = allocator.clear_stale_lock!
@@ -38,9 +38,14 @@ module Yardwork
           return unless psql
 
           sql = "SELECT datname FROM pg_database WHERE datistemplate = false AND datname <> 'postgres';"
-          out, _err, status = Open3.capture3(psql, "-h", "127.0.0.1", "-p", config.shared_port.to_s, "-Atc", sql,
-                                             "postgres")
-          return unless status.success?
+          out, err, status = Open3.capture3(psql, "-h", "127.0.0.1", "-p", config.shared_port.to_s, "-Atc", sql,
+                                            "postgres")
+          unless status.success?
+            detail = err.strip
+            suffix = detail.empty? ? "" : " (#{detail})"
+            print_error("yardwork: warning: could not inspect shared PostgreSQL on port #{config.shared_port}#{suffix}")
+            return
+          end
 
           permanent = config.permanent_shared_databases
           scratch = out.lines.map(&:strip).reject(&:empty?) - permanent
